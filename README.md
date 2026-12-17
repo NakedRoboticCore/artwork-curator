@@ -574,10 +574,7 @@ And a responsive mobile UI, perfected for using the app from your smartphone!
 <p>
 <img src="assets/ScraperMobile.jpeg" alt="Mobile Scraper" width="180">
 <img src="assets/BulkImportMobile.jpeg" alt="Mobile Bulk Import" width="180">
-<img src="assets/BulkImportRunningMobile.jpeg" alt="Mobile Bulk Import while Running" width="180">
 <img src="assets/UploaderMobile.jpeg" alt="Mobile Uploader" width="180">
-</p>
-<p>
 <img src="assets/SettingsGeneralMobile.jpeg" alt="Mobile Settings > General" width="180">
 <img src="assets/SettingsArtworkMobile.jpeg" alt="Mobile Settings > Artwork" width="180">
 <img src="assets/SettingsAdditionalMobile.jpeg" alt="Mobile Settings > Additional Settings" width="180">
