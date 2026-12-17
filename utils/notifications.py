@@ -171,7 +171,7 @@ def send_notification(instance: Instance, message: str, event: str = None) -> No
             notify_success = True
             for url in urls:
                 notifier.add_url(url)
-                url_success = notifier.send_notification("Artwork Uploader", message)
+                url_success = notifier.send_notification("Artwork Curator", message)
                 if url_success:
                     debug_me(f"📢 Notification sent successfully for URL: {url}")
                     update_log(instance, f"📢 Notification sent successfully for URL: {url}")

@@ -605,8 +605,8 @@ class KometaRunner:
                     run_outcome = RunOutcome.FAILED.value
         
             except FileNotFoundError:
-                debug_me("'docker' CLI command not found. Is docker installed/mounted in Artwork Uploader?")
-                update_log(self._instance, f"❌️ Error: 'docker' CLI command not found. Is docker installed/mounted in Artwork Uploader?")
+                debug_me("'docker' CLI command not found. Is docker installed/mounted in Artwork Curator?")
+                update_log(self._instance, f"❌️ Error: 'docker' CLI command not found. Is docker installed/mounted in Artwork Curator?")
                 run_outcome = RunOutcome.FAILED.value
 
             except Exception as e:
@@ -809,8 +809,8 @@ class KometaRunner:
                     run_outcome = RunOutcome.FAILED.value
         
             except FileNotFoundError:
-                debug_me("'docker' CLI command not found. Is docker installed/mounted in Artwork Uploader?")
-                update_log(self._instance, f"❌️ Error: 'docker' CLI command not found. Is docker installed/mounted in Artwork Uploader?")
+                debug_me("'docker' CLI command not found. Is docker installed/mounted in Artwork Curator?")
+                update_log(self._instance, f"❌️ Error: 'docker' CLI command not found. Is docker installed/mounted in Artwork Curator?")
                 run_outcome = RunOutcome.FAILED.value
 
             except Exception as e:

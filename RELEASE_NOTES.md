@@ -1,19 +1,33 @@
-### New Features & Improvements
+# Artwork Curator v1.7.2
 
-* **Sonarr & Radarr Webhook Enhancements**
-  * **Webhook Event Coalescing:** Multiple Sonarr episode webhooks arriving for the same show within the apply delay window now merge into a single batch, avoiding duplicate runs and properly distinguishing mixed new/upgraded episode imports.
-  * **Movie Upgrade Overlay Refreshes:** Radarr upgrade notifications now check for staged posters carrying the Kometa `Overlay` label (respecting movie folder paths and alternate Plex titles) and automatically queue a targeted Kometa overlay refresh.
-  * **Improved Upgrade & Logging Behavior:** Upgrades without staged Kometa assets now fall through cleanly to the ThePosterDB user cache pipeline across all storage modes, and staged-asset webhook runs open a dedicated log file and record a Run History entry.
-* **Accurate Kometa Run Trigger Attribution**
-  * Automated Kometa runs now record the specific upstream source that queued them (`Bulk import`, `Scrape`, `Upload`, `Webhook`, or `Multiple` when different sources coalesce during the debounce window) instead of labeling every automated run as `Automatic`.
-  * CLI scrapes and bulk imports attribute their triggered Kometa runs to `Scrape` or `Bulk import` while preserving `CLI` as the trigger on the parent run.
-* **Run History UI & Navigation**
-  * **Cleaner Labels:** `kometa_operations` / `kometa_overlays` display as **Kometa Operations** / **Kometa Overlays**, and `.txt` bulk runs display as **Bulk Import** with the filename shown on hover.
-  * **Click-to-Open Bulk Files:** Clicking a **Bulk Import** entry in Run History jumps directly to the Bulk Import tab and loads that file.
-  * Updated the Run History legend popover with icons and labels for all new Kometa trigger types.
+**Artwork Uploader for Plex** is now **Artwork Curator**, hosted in a new standalone repository at [`NakedRoboticCore/artwork-curator`](https://github.com/NakedRoboticCore/artwork-curator). This release establishes full feature parity with v1.7.1 under the new name, repository, and container image.
 
-### Bug Fixes
+## ⚠️ Action Required When Upgrading from v1.7.1
 
-* Fixed year-matching in `KometaRunner` (`match_key` and `parse_overlays_log`) when media titles already include `(YYYY)` in their name, preventing duplicate `(YYYY) (YYYY)` formatting in logs and improving overlay log parsing.
-* Improved webhook retry status messages to specify the exact show/movie and missing season or episode (`SxxExx`) still waiting to be scanned into Plex.
-* Updated `README.md` with documentation for Radarr/Sonarr movie and TV upgrade overlay refreshes and webhook usage without configured TPDb users.
+Because the repository, Docker image, and entrypoint have all changed, existing users will need to update their setup manually:
+
+* **Docker (`docker-compose.yml`):**
+  * Update `image:` to `ghcr.io/nakedroboticcore/artwork-curator:latest` (or `:1.7.2`).
+  * Update `container_name:` to `artwork-curator` and the service name to `artwork_curator` (optional).
+  * Update container bind-mount targets from `/artwork-uploader/...` to `/artwork-curator/...` (`bulk_imports`, `config`, and `logs`).
+  * You can safely remove `RUNNING_IN_DOCKER=1` from your `environment:` section—it is now baked into the image itself.
+* **Native Python / CLI:**
+  * Point your git remote or re-clone from `https://github.com/nakedroboticcore/artwork-curator.git`.
+  * Invoke the app with `python artwork_curator.py` instead of `python artwork_uploader.py`.
+
+## What's Changed
+
+### Rebranding & Repository Migration
+* Renamed project, web UI, templates, CLI help, and documentation from **Artwork Uploader for Plex** to **Artwork Curator**.
+* Migrated repository, GitHub Actions workflows, badges, and release archives to `NakedRoboticCore/artwork-curator`.
+* Renamed the main entry point from `artwork_uploader.py` to `artwork_curator.py` and updated all module imports, tests, and internal references.
+
+### Docker & Build
+* Moved `RUNNING_IN_DOCKER=1` from `docker-compose.example.yml` directly into the `Dockerfile` so container runtime detection works automatically across `docker run`, Compose, and Unraid templates.
+* Updated Dockerfile `WORKDIR`, `VOLUME`, and `ENTRYPOINT` paths to `/artwork-curator` and `artwork_curator.py`.
+* Removed the obsolete PyInstaller spec file (`_ArtworkScraper.spec`).
+
+### Documentation & Assets
+* Refreshed `assets/banner.png`, `assets/social-preview.png`, and all desktop and mobile UI screenshots to reflect the **Artwork Curator** branding.
+* Split the Settings screenshots in `README.md` into individual tabs (`General`, `Artwork`, `Additional Settings`, `Authentication`) and added the `History Log Viewer` screenshot.
+* Updated `README.md`, `RELEASE.md`, `TECHNICAL_INFO.md`, and `config/config.json.example` with new repository URLs, image tags, and CLI examples.

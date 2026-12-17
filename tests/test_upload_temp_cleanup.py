@@ -10,7 +10,7 @@ import tempfile
 
 import pytest
 
-import artwork_uploader
+import artwork_curator
 import core.globals as app_globals
 import web_routes
 from models.instance import Instance
@@ -41,7 +41,7 @@ def upload(tmp_path, monkeypatch):
         return [], 0, "", "", ""
 
     monkeypatch.setattr(web_routes, "extract_and_list_zip", extract)
-    monkeypatch.setattr(artwork_uploader, "process_uploaded_artwork", lambda *args, **kwargs: None)
+    monkeypatch.setattr(artwork_curator, "process_uploaded_artwork", lambda *args, **kwargs: None)
 
     def run():
         source = tmp_path / "chunked-upload"
@@ -102,7 +102,7 @@ def test_a_failed_upload_removes_both_temporary_directories(upload, monkeypatch)
     def boom(*args, **kwargs):
         raise RuntimeError("Plex went away")
 
-    monkeypatch.setattr(artwork_uploader, "process_uploaded_artwork", boom)
+    monkeypatch.setattr(artwork_curator, "process_uploaded_artwork", boom)
 
     with pytest.raises(RuntimeError):
         run()

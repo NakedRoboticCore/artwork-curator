@@ -69,7 +69,7 @@ jobs:
         id: docker_meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/mscodemonkey/artwork-uploader
+          images: nakedroboticcore/artwork-curator
           tags: |
             type=raw,value=latest
             type=raw,value=${{ steps.get_version.outputs.VERSION }}
@@ -90,8 +90,8 @@ jobs:
       - name: Create source distribution
         run: |
           mkdir -p dist
-          git archive --format=zip --prefix=artwork-uploader-plex-${{ steps.get_version.outputs.VERSION }}/ HEAD -o dist/artwork-uploader-plex-${{ steps.get_version.outputs.VERSION }}-source.zip
-          git archive --format=tar.gz --prefix=artwork-uploader-plex-${{ steps.get_version.outputs.VERSION }}/ HEAD -o dist/artwork-uploader-plex-${{ steps.get_version.outputs.VERSION }}-source.tar.gz
+          git archive --format=zip --prefix=artwork-curator-${{ steps.get_version.outputs.VERSION }}/ HEAD -o dist/artwork-curator-${{ steps.get_version.outputs.VERSION }}-source.zip
+          git archive --format=tar.gz --prefix=artwork-curator-${{ steps.get_version.outputs.VERSION }}/ HEAD -o dist/artwork-curator-${{ steps.get_version.outputs.VERSION }}-source.tar.gz
 
       - name: Create GitHub Release
         env:

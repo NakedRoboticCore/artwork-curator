@@ -91,7 +91,7 @@ class Config:
         base_url: Plex server URL
         token: Plex authentication token
         plex_local_assets: Save assets locally to media folders
-        path_mappings: Path mappings for media folders between Plex and Artwork Uploader
+        path_mappings: Path mappings for media folders between Plex and Artwork Curator
         bulk_txt: Default bulk import filename
         tv_library: List of TV library names in Plex
         movie_library: List of movie library names in Plex
@@ -126,7 +126,7 @@ class Config:
         oidc_scopes: List of OIDC scopes for the authentication session
         oidc_groups_claim: OIDC claim containing the group memberships for users
         oidc_allowed_groups: Only authorize login for members of selected groups, or any authenticated user if none specified
-        external_url: External URL for the Artwork-Uploader app, used to construct the OIDC callback URI (must be https)
+        external_url: External URL for the artwork-curator app, used to construct the OIDC callback URI (must be https)
         apprise_urls: List of notification channels, each {"url": Apprise URL, "events": list of event names the channel is subscribed to}
         enable_webhooks: Whether the Sonarr/Radarr import webhook endpoint is enabled
         webhook_token: Shared secret required on webhook requests

@@ -2,7 +2,7 @@
 Web routes and Socket.IO handlers for the Flask application.
 
 This module contains all Flask routes and Socket.IO event handlers,
-extracted from artwork_uploader.py for better organization and maintainability.
+extracted from artwork_curator.py for better organization and maintainability.
 
 The routes are organized into:
 - HTTP routes (Flask @app.route)
@@ -402,12 +402,12 @@ def setup_socket_handlers(
         config: Configuration object
         filename_pattern: Regex pattern for validating filenames
 
-    Note: This function imports from artwork_uploader to avoid circular dependencies.
+    Note: This function imports from artwork_curator to avoid circular dependencies.
           It uses globals.web_socket which must be initialized before calling.
           Scheduled jobs are now managed through globals.scheduler_service.
     """
-    # Import functions from artwork_uploader (to avoid circular imports at module level)
-    from artwork_uploader import (
+    # Import functions from artwork_curator (to avoid circular imports at module level)
+    from artwork_curator import (
         process_scrape_url_from_web,
         request_scrape_stop,
         run_bulk_import_scrape_in_thread,
@@ -512,7 +512,7 @@ def setup_socket_handlers(
             notify_web(Instance(broadcast=True), "backend_restarting", {})
 
             # Restart the app
-            os.execlp(python_cmd, python_cmd, "artwork_uploader.py")
+            os.execlp(python_cmd, python_cmd, "artwork_curator.py")
 
         except Exception as e:
             update_status(Instance(broadcast=True), "Update failed, restarting the app...", "danger")
@@ -875,7 +875,7 @@ def setup_socket_handlers(
         # Disable the test button to prevent multiple clicks
         notify_web(instance, "add_spinner", { "element": "test_notif_btn", "mode": True })
         urls = data.get("urls", [])
-        notification_title = "Test Notification from Artwork Uploader"
+        notification_title = "Test Notification from Artwork Curator"
         notification_message = "This is a test notification to verify your notification settings are working correctly."
         test_notification = NotifyService()
         success = True
@@ -1568,7 +1568,7 @@ def save_uploaded_file(
         check_image_orientation_func: Function to check image orientation
         sort_key_func: Function to generate sort keys
     """
-    from artwork_uploader import process_uploaded_artwork
+    from artwork_curator import process_uploaded_artwork
 
     # Get the temp file path that was used during chunk uploads
     temp_upload_path = upload_chunks[file_name]["temp_path"]

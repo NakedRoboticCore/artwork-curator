@@ -1,8 +1,8 @@
 """
-Tests for the scheduled-run catch-up wiring in artwork_uploader.py.
+Tests for the scheduled-run catch-up wiring in artwork_curator.py.
 
 services/test_scheduler_service.py covers the pure missed-run calculation and the
-overlap-guard primitives in isolation. This file covers how artwork_uploader.py wires
+overlap-guard primitives in isolation. This file covers how artwork_curator.py wires
 those primitives together: recording a run, skipping a run that would collide with one
 already in flight, and choosing whether a missed run is caught up or just logged.
 """
@@ -15,7 +15,7 @@ import schedule
 import pytest
 
 import core.globals as globals
-from artwork_uploader import (
+from artwork_curator import (
     add_file_to_schedule_thread,
     catch_up_missed_schedule,
     record_schedule_run,
@@ -76,7 +76,7 @@ def test_add_file_to_schedule_thread_starts_the_run_and_marks_it_running(schedul
     globals.config = FakeConfig(schedules=[{"id": schedule_id, "file": "bulk_import.txt", "time": "02:00"}])
     instance = Instance(mode="cli")
 
-    with patch("artwork_uploader.threading.Thread") as mock_thread:
+    with patch("artwork_curator.threading.Thread") as mock_thread:
         add_file_to_schedule_thread(instance, "bulk_import.txt", schedule_id)
 
     mock_thread.assert_called_once()
@@ -90,7 +90,7 @@ def test_add_file_to_schedule_thread_skips_when_a_run_is_already_in_progress(sch
     instance = Instance(mode="cli")
     scheduler.try_start("bulk_import.txt")  # simulate a run already in flight
 
-    with patch("artwork_uploader.threading.Thread") as mock_thread:
+    with patch("artwork_curator.threading.Thread") as mock_thread:
         add_file_to_schedule_thread(instance, "bulk_import.txt", schedule_id)
 
     mock_thread.assert_not_called()
@@ -101,7 +101,7 @@ def test_add_file_to_schedule_thread_is_a_no_op_without_an_instance(scheduler):
     schedule_id = str(uuid.uuid4())
     globals.config = FakeConfig(schedules=[{"id": schedule_id, "file": "bulk_import.txt", "time": "02:00"}])
 
-    with patch("artwork_uploader.threading.Thread") as mock_thread:
+    with patch("artwork_curator.threading.Thread") as mock_thread:
         add_file_to_schedule_thread(None, "bulk_import.txt", schedule_id)
 
     mock_thread.assert_not_called()
@@ -121,7 +121,7 @@ def test_catch_up_missed_schedule_triggers_a_run_inside_the_window(scheduler):
     )
 
     with patch("services.scheduler_service.datetime") as mock_datetime, \
-         patch("artwork_uploader.add_file_to_schedule_thread") as mock_add:
+         patch("artwork_curator.add_file_to_schedule_thread") as mock_add:
         mock_datetime.now.return_value = real_datetime(2026, 8, 9, 3, 0)
         mock_datetime.fromisoformat = real_datetime.fromisoformat
         catch_up_missed_schedule(instance, sched)
@@ -143,8 +143,8 @@ def test_catch_up_missed_schedule_only_logs_when_outside_the_window(scheduler):
     )
 
     with patch("services.scheduler_service.datetime") as mock_datetime, \
-         patch("artwork_uploader.add_file_to_schedule_thread") as mock_add, \
-         patch("artwork_uploader.update_log") as mock_log:
+         patch("artwork_curator.add_file_to_schedule_thread") as mock_add, \
+         patch("artwork_curator.update_log") as mock_log:
         mock_datetime.now.return_value = real_datetime(2026, 8, 9, 7, 30)
         mock_datetime.fromisoformat = real_datetime.fromisoformat
         catch_up_missed_schedule(instance, sched)
@@ -168,8 +168,8 @@ def test_catch_up_missed_schedule_does_nothing_for_a_never_run_schedule(schedule
         last_run=None
     )
 
-    with patch("artwork_uploader.add_file_to_schedule_thread") as mock_add, \
-         patch("artwork_uploader.update_log") as mock_log:
+    with patch("artwork_curator.add_file_to_schedule_thread") as mock_add, \
+         patch("artwork_curator.update_log") as mock_log:
         catch_up_missed_schedule(instance, sched)
 
     mock_add.assert_not_called()
@@ -191,7 +191,7 @@ def test_catch_up_missed_interval_schedule_triggers_a_run_inside_the_window(sche
     )
 
     with patch("services.scheduler_service.datetime") as mock_datetime, \
-         patch("artwork_uploader.add_file_to_schedule_thread") as mock_add:
+         patch("artwork_curator.add_file_to_schedule_thread") as mock_add:
         # Current time is 08:30 (missed by 30 mins, well within 120-min window)
         mock_datetime.now.return_value = real_datetime(2026, 8, 9, 8, 30)
         mock_datetime.fromisoformat = real_datetime.fromisoformat
@@ -215,8 +215,8 @@ def test_catch_up_missed_interval_schedule_only_logs_when_outside_the_window(sch
     )
 
     with patch("services.scheduler_service.datetime") as mock_datetime, \
-         patch("artwork_uploader.add_file_to_schedule_thread") as mock_add, \
-         patch("artwork_uploader.update_log") as mock_log:
+         patch("artwork_curator.add_file_to_schedule_thread") as mock_add, \
+         patch("artwork_curator.update_log") as mock_log:
         # Current time is 09:30 (missed by 1.5 hours, outside 30-min window)
         mock_datetime.now.return_value = real_datetime(2026, 8, 9, 9, 30)
         mock_datetime.fromisoformat = real_datetime.fromisoformat
@@ -241,8 +241,8 @@ def test_catch_up_missed_interval_schedule_does_nothing_for_never_run_schedule(s
         last_run=None
     )
 
-    with patch("artwork_uploader.add_file_to_schedule_thread") as mock_add, \
-         patch("artwork_uploader.update_log") as mock_log:
+    with patch("artwork_curator.add_file_to_schedule_thread") as mock_add, \
+         patch("artwork_curator.update_log") as mock_log:
         catch_up_missed_schedule(instance, sched)
 
     mock_add.assert_not_called()
@@ -302,11 +302,11 @@ def test_setup_scheduler_aligns_next_run_on_startup(scheduler):
             return fake_now
 
     with patch.object(schedule.datetime, "datetime", MockDateTime), \
-         patch("artwork_uploader.datetime", MockDateTime), \
+         patch("artwork_curator.datetime", MockDateTime), \
          patch("services.scheduler_service.datetime", MockDateTime), \
          patch("models.bulk_schedule.datetime", MockDateTime), \
-         patch("artwork_uploader.update_log"), \
-         patch("artwork_uploader.debug_me"):
+         patch("artwork_curator.update_log"), \
+         patch("artwork_curator.debug_me"):
 
         try:
             setup_scheduler_on_first_load(instance)
@@ -341,7 +341,7 @@ def test_setup_scheduler_skips_an_invalid_persisted_schedule(scheduler):
     instance = Instance(mode="cli")
 
     try:
-        with patch("artwork_uploader.update_log"), patch("artwork_uploader.debug_me"):
+        with patch("artwork_curator.update_log"), patch("artwork_curator.debug_me"):
             setup_scheduler_on_first_load(instance)
 
         assert scheduler.get_jobs_for_file("b.txt") == ["good"]

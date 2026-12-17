@@ -786,7 +786,7 @@ function applyKometaAutoRunAvailability() {
         dockerWarning.querySelector("custom").innerHTML = "asset and temp directories are hardcoded inside the container to <code>/assets</code> and <code>/temp</code> respectively"
     } else if (dockerSocketMissing) {
         autoRunCheckbox.checked = false;
-        kometaAutoRunMessage.innerHTML = "Artwork Uploader cannot communicate with the host's Docker socket"
+        kometaAutoRunMessage.innerHTML = "Artwork Curator cannot communicate with the host's Docker socket"
         kometaAutoRunWarning.classList.toggle("d-none", !saveToKometa);
         dockerWarning.querySelector("custom").innerHTML = "asset and temp directories are hardcoded inside the container to <code>/assets</code> and <code>/temp</code> respectively"
     } else {
@@ -3959,7 +3959,7 @@ function createPathMappingRow(e, plexPath = "", appPath = "") {
         heading.innerHTML = `
         <div class="path-mappings-heading mt-0 d-flex justify-content-between align-items-center me-4">
             <small class="form-text text-muted w-100">Plex Path</small>
-            <small class="form-text text-muted w-100">Artwork Uploader Path</small>
+            <small class="form-text text-muted w-100">Artwork Curator Path</small>
         </div>
         `;
         container.appendChild(heading);

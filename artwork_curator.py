@@ -24,7 +24,7 @@ def _ensure_stable_plex_identifier() -> None:
                 f.write(client_id)
         if client_id:
             os.environ["PLEXAPI_HEADER_IDENTIFIER"] = client_id
-            os.environ.setdefault("PLEXAPI_HEADER_DEVICE_NAME", "Artwork Uploader")
+            os.environ.setdefault("PLEXAPI_HEADER_DEVICE_NAME", "Artwork Curator")
     except OSError:
         pass  # fall back to the plexapi default rather than block startup
 
@@ -71,7 +71,7 @@ github_repo = GITHUB_REPO
 # ----------------------------------------------
 
 if sys.version_info[0] != MIN_PYTHON_MAJOR or sys.version_info[1] < MIN_PYTHON_MINOR:
-    print(f"Version: {sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]} is not compatible with Artwork Uploader, please upgrade to Python {MIN_PYTHON_MAJOR}.{MIN_PYTHON_MINOR}+")
+    print(f"Version: {sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]} is not compatible with Artwork Curator, please upgrade to Python {MIN_PYTHON_MAJOR}.{MIN_PYTHON_MINOR}+")
     sys.exit(0)
 
 try:
@@ -1305,7 +1305,7 @@ if __name__ == "__main__":
 
         # If no CLI arguments, proceed with UI creation (if not in interactive CLI mode)
         if not interactive_cli:
-            update_log(cli_instance, f"🚀 Starting Artwork Uploader {CURRENT_VERSION} in web mode")
+            update_log(cli_instance, f"🚀 Starting Artwork Curator {CURRENT_VERSION} in web mode")
             if globals.docker:
                 update_log(cli_instance, "🐳 Running in Docker environment")
             # Setup scheduler only in the main process to avoid duplication

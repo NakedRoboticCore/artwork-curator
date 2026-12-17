@@ -37,7 +37,7 @@ def parse_arguments():
     parser.add_argument("--exclude", nargs='+', help="Specify one or more IDs to exclude from any uploads")
     parser.add_argument("--year", type=int, help="Override the year for matching (use the year in Plex)")
     parser.add_argument("--debug", action='store_true', help="Spits out debugging information")
-    parser.add_argument("--local_assets", action='store_true', help="Saves artwork locally alongside media files (may require path mappings via config file if Plex and Artwork Uploader see paths differently)")
+    parser.add_argument("--local_assets", action='store_true', help="Saves artwork locally alongside media files (may require path mappings via config file if Plex and Artwork Curator see paths differently)")
     parser.add_argument("--kometa", action='store_true', help="Saves artwork to Kometa asset directory (specified in config file) instead of uploading to Plex")
     parser.add_argument("--stage", action='store_true', help="Downloads artwork for seasons and episodes that are not in Plex yet (except Specials)")
     parser.add_argument("--temp", action='store_true', help="Uses a temporary directory (specified in config file) instead of the Kometa asset directory")

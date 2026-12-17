@@ -6,7 +6,7 @@ from core.__version__ import __version__, __url__
 from core.enums import ArtworkIDPrefix, FileType, MediaType, NotificationEvent, FilterType
 
 # Application metadata
-APP_NAME = "Artwork Uploader for Plex"
+APP_NAME = "Artwork Curator"
 CURRENT_VERSION = f"v{__version__}"
 GITHUB_REPO = __url__.replace("https://github.com/", "")
 

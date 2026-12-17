@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Artwork Uploader for Plex</title>
+    <title>Artwork Curator</title>
     <link rel="icon" href="/static/favicon.ico" sizes="16x16 32x32 48x48">
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
@@ -70,7 +70,7 @@
                             <path d="M 0,-12 L -8,0 L -3,0 L -3,12 L 3,12 L 3,0 L 8,0 Z" fill="currentColor"/>
                         </g>
                     </svg>
-                    <span class="app-title text-nowrap">Artwork Uploader for Plex&nbsp;<span id="app-version" style="font-size: x-small;"></span></span>
+                    <span class="app-title text-nowrap">Artwork Curator&nbsp;<span id="app-version" style="font-size: x-small;"></span></span>
                 </h1>
             </div>
         </div>
@@ -92,7 +92,7 @@
                         <div class="p-3 d-flex align-items-center gap-2">
                             <span id="status_spinner" class="spinner-border spinner-border-sm collapse" aria-hidden="true"></span>
                             <i id="status_icon" class="bi-alarm"></i>
-                            <span id="status_message">Welcome to Artwork Uploader for Plex!</span>
+                            <span id="status_message">Welcome to Artwork Curator!</span>
                         </div>
                     </div>
                 </div>
@@ -298,7 +298,7 @@
                                                 <label for="kometa_auto_run" class="form-check-label">Run Kometa on new or updated <span class="text-nowrap">assets
                                                     &nbsp;<i onclick="event.preventDefault(); event.stopPropagation();" class="bi bi-info-circle" data-bs-toggle="tooltip"
                                                     data-bs-title="Automatically runs Kometa to update artwork for the media items for which asssets have been newly downloaded or replaced. 
-                                                    Requires Kometa 2.5.5 or later running as a docker container in the same host system as Artwork Uploader." data-bs-custom-class="wide-tooltip"></i></span></label>
+                                                    Requires Kometa 2.5.5 or later running as a docker container in the same host system as Artwork Curator." data-bs-custom-class="wide-tooltip"></i></span></label>
                                             </div>                                            
                                             <div id="kometa_auto_run_warning" class="alert alert-warning mt-3 mb-0 alert-dismissible fade show d-none" role="alert">
                                                 <i class="bi bi-info-circle"></i>&ensp;<span id="kometa_auto_run_message">The Kometa config path is not defined in <span class="text-nowrap"><code>docker-compose.yml</code></span> file</span>.
@@ -416,7 +416,7 @@
                                             <label for="plex_local_assets" class="form-check-label">Save as Plex local media <span class="text-nowrap">assets
                                                 &nbsp;<i onclick="event.preventDefault(); event.stopPropagation();" class="bi bi-info-circle"
                                                 data-bs-toggle="tooltip" data-bs-title="Saves artwork as <a href='https://support.plex.tv/articles/200220677-local-media-assets-movies/' target='_blank'>Plex local media assets</a> alongside your media files instead of applying it directly to your
-                                                Plex server. Requires Artwork Uploader to have access to your media folders. It may require defining path mappings if Artwork Uploader and 
+                                                Plex server. Requires Artwork Curator to have access to your media folders. It may require defining path mappings if Artwork Curator and 
                                                 Plex see paths differently. This mode is mutually exclusive with saving to Kometa asset directory and does not support Kometa overlays."
                                                 data-bs-custom-class="wide-tooltip"></i></span></label>
                                         </div>
@@ -497,9 +497,9 @@
                                                     &nbsp;<i onclick="event.preventDefault(); event.stopPropagation();" class="bi bi-info-circle" data-bs-toggle="tooltip" data-bs-html="true"
                                                     data-bs-title="Used to construct the callback URI that must be added to the OIDC client in the OIDC provider configuration (must use <strong>https</strong>)"></span></i></span></label>
                                                 <input type="url" id="external_url" name="external_url" class="form-control" required
-                                                    placeholder="https://artwork-uploader.example.com"
+                                                    placeholder="https://artwork-curator.example.com"
                                                     pattern="https:\/\/([a-zA-Z0-9\-]+(\.[a-zA-Z0-9\-]+)*|(\d{1,3}(\.\d{1,3}){3}))(:\d+)?(\/.*)?"
-                                                    title="Please enter a valid URL (e.g., https://artwork-uploader.example.com)"
+                                                    title="Please enter a valid URL (e.g., https://artwork-curator.example.com)"
                                                     spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off">
                                                 <div class="invalid-feedback">
                                                     Please provide a valid external HTTPS URL
@@ -882,7 +882,7 @@
                                     <div class="form-check mb-0 ps-0 d-flex align-items-center">
                                         <!-- Default bulk file checkbox using Bootstrap icons -->
                                         <input type="checkbox" id="default_bulk_file" class="d-none">
-                                        <a title="Default file will be loaded when Artwork Uploader starts" class="bulk-btn d-flex align-items-center"><i id="default_bulk_file_icon" class="bi bi-check-circle h4 mb-0" role="button"></i></a>
+                                        <a title="Default file will be loaded when Artwork Curator starts" class="bulk-btn d-flex align-items-center"><i id="default_bulk_file_icon" class="bi bi-check-circle h4 mb-0" role="button"></i></a>
                                         <label class="d-none d-sm-block form-check-label mb-0 ms-2" for="default_bulk_file">Default</label>
                                     </div>
                                 </div>
@@ -1577,13 +1577,13 @@
                 <div class="row">
                     <div class="col">
                         <div class="p-3 border rounded-4 shadow-sm">
-                            <h5 class="mb-3"><i class="bi bi-code-slash"></i>&ensp;About Artwork Uploader for Plex</h5>
+                            <h5 class="mb-3"><i class="bi bi-code-slash"></i>&ensp;About Artwork Curator</h5>
                             <div class="col">
                                 <p>Version: <span id="app_version"></span></p> <!-- &ensp;<span class="badge rounded-pill text-bg-primary" id="check-update-btn" role="button">CHECK FOR UPDATES</span></p> -->
-                                <p>Artwork Uploader for Plex is an open-source application written in Python and designed to simplify the process of managing artwork for your Plex media server. 
+                                <p>Artwork Curator is an open-source application written in Python and designed to simplify the process of managing artwork for your Plex media server. 
                                     Whether you're looking to enhance your movie posters, TV show covers, episode title cards or collection artwork, 
                                     this tool provides an easy-to-use interface to streamline the process.</p>
-                                <p><i class="bi bi-github"></i>&ensp;Find the source code and report any issues on <a href="https://github.com/mscodemonkey/artwork-uploader-plex" target="_blank">GitHub</a></p>
+                                <p><i class="bi bi-github"></i>&ensp;Find the source code and report any issues on <a href="https://github.com/nakedroboticcore/artwork-curator" target="_blank">GitHub</a></p>
                                 <p><i class="bi bi-arrow-through-heart"></i>&ensp;Like what you see? Give us a star on our GitHub page!</p>
                                 <div class="form-check form-switch">
                                     <input class="form-check-input" type="checkbox" id="debug-mode"/>
