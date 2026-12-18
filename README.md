@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Upload poster sets from ThePosterDB and MediUX to your Plex server, or save them locally alongside your media files or to your Kometa asset directory, in seconds.
+  Upload poster sets from ThePosterDB and Mediux to your Plex server, or save them locally alongside your media files or to your Kometa asset directory, in seconds.
 </p>
 <p align="center">
   <!-- Build & Version -->
@@ -19,9 +19,9 @@
 
 ---
 
-Artwork Curator takes a poster set URL (or a downloaded Zip file) from [ThePosterDB](https://theposterdb.com) or [MediUX](https://mediux.io) and applies the artwork to the matching movies, shows, seasons, episodes and collections in your Plex libraries. Alternatively, it can save the assets locally alongside your media files following the Plex local assets convention or to a Kometa asset directory for processing, overlaying and applying by Kometa. Run it from the web UI, the command line, or on a schedule, and let it keep your libraries beautiful while you sleep.
+Artwork Curator takes a poster set URL (or a downloaded Zip file) from [ThePosterDB](https://theposterdb.com) or [Mediux](https://mediux.io) and applies the artwork to the matching movies, shows, seasons, episodes and collections in your Plex libraries. Alternatively, it can save the assets locally alongside your media files following the Plex local assets convention or to a Kometa asset directory for processing, overlaying and applying by Kometa. Run it from the web UI, the command line, or on a schedule, and let it keep your libraries beautiful while you sleep.
 
-It started life as a fork of Brian Brown's [plex-poster-set-helper](https://github.com/bbrown430/plex-poster-set-helper) and has grown into a full application with a web UI, a scheduler, artwork tracking, Sonarr/Radarr webhooks, support for Plex local media assets and Kometa integration.
+It started life as a fork of Brian Brown's [plex-poster-set-helper](https://github.com/bbrown430/plex-poster-set-helper), Martin Steven turned it into [Artwork Uploader for Plex](https://github.com/mscodemonkey/artwork-uploader-plex) which grew into a full application with a web UI, a scheduler, artwork tracking, Sonarr/Radarr webhooks, support for Plex local media assets and deep Kometa integration, far exceeding the scope its name, and now has found a new name and home as Artwork Curator.
 
 ![Scraper tab](assets/ScraperTab.png)
 
@@ -49,8 +49,8 @@ It started life as a fork of Brian Brown's [plex-poster-set-helper](https://gith
 
 **Artwork sources**
 - Scrape sets and user pages from ThePosterDB from a given URL.
-- Feth set and boxset artwork from MediUX by URL using its public API.
-- Upload the Zip files you download from either site, including the odd misnamed file from MediUX. This also keeps ThePosterDB happy that we're not breaking their terms of service by scraping.
+- Feth set and boxset artwork from Mediux by URL using its public API.
+- Upload the Zip files you download from either site, including the odd misnamed file from Mediux. This also keeps ThePosterDB happy that we're not breaking their terms of service by scraping.
 - Grab additional sets and additional posters from the same ThePosterDB page, useful for big sets like the Marvel or Disney movies. Scraping is against ThePosterDB's terms of service, so we encourage you to log in, download the Zip and upload it with this tool instead. Once an API is available we'll switch over ASAP.
 
 **Speed**
@@ -118,7 +118,6 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro # Required for automatic Kometa updates when assets are downloaded or updated
     environment:
       - TZ=Europe/London
-      - RUNNING_IN_DOCKER=1
       - DOCKER_HOST=tcp://socket-proxy:2375 # Optional, if using a socket proxy instead of mounting the docker socket directly
     restart: unless-stopped
 
@@ -183,9 +182,9 @@ Everything is configured from the **Settings** tab in the web UI. On first run, 
 
 ## Global filters
 
-Per provider, tick the artwork types you want uploaded by default: show covers, season covers, title cards, movie posters, backgrounds, square art and collection posters. ThePosterDB doesn't provide title cards, backgrounds or square art, so those only appear under MediUX. Anything unticked is skipped unless you ask for it per URL, with `--filters` on the command line or in a bulk file, or with the checkboxes in the scraper tab.
+Per provider, tick the artwork types you want uploaded by default: show covers, season covers, title cards, movie posters, backgrounds, square art and collection posters. ThePosterDB doesn't provide title cards, backgrounds or square art, so those only appear under Mediux. Anything unticked is skipped unless you ask for it per URL, with `--filters` on the command line or in a bulk file, or with the checkboxes in the scraper tab.
 
-**A note on square art:** MediUX supports per-season square art for TV shows, but Plex only supports one square art asset at the show level, so the first one processed wins. When saving to the Kometa asset directory, the first is saved as `square.ext` and the rest as `square_alt_#.ext`, so you can rename an alternative into place.
+**A note on square art:** Mediux supports per-season square art for TV shows, but Plex only supports one square art asset at the show level, so the first one processed wins. When saving to the Kometa asset directory, the first is saved as `square.ext` and the rest as `square_alt_#.ext`, so you can rename an alternative into place.
 
 ## Additional settings
 
@@ -261,7 +260,7 @@ Depending on your environment you may need `python3` instead of `python`.
 
 `--allow-artist-updates` lets a run replace artwork it applied earlier when the same artist has posted a newer version. Same as the **Allow artist updates** setting, but per URL, and needs the same settings on to take effect.
 
-`--exclude <id1> [<id2> <id3> ...]` excludes the poster or artwork with the given ID. Grab the ID from the session log: ThePosterDB IDs are numbers, MediUX IDs are UUIDs. For TV shows you can also exclude specific episodes or whole seasons, and mix them with artwork IDs:
+`--exclude <id1> [<id2> <id3> ...]` excludes the poster or artwork with the given ID. Grab the ID from the session log: ThePosterDB IDs are numbers, Mediux IDs are UUIDs. For TV shows you can also exclude specific episodes or whole seasons, and mix them with artwork IDs:
 - `--exclude s01e05` excludes the title card for season 1 episode 5
 - `--exclude s1e5` is the same (both formats work)
 - `--exclude s02` excludes the season cover and every episode title card for season 2
@@ -269,7 +268,7 @@ Depending on your environment you may need `python3` instead of `python`.
 
 `--filters <filter1> [<filter2> ...]` uploads **only** the listed artwork types: `show_cover`, `background`, `square_art`, `season_cover`, `title_card`, `movie_poster`, `collection_poster`.
 
-`--year <year>` overrides the year to look for in Plex. Sometimes the year on MediUX or ThePosterDB doesn't match the year in Plex, so the artwork won't apply. Ignored in bulk mode, where you specify it per line.
+`--year <year>` overrides the year to look for in Plex. Sometimes the year on Mediux or ThePosterDB doesn't match the year in Plex, so the artwork won't apply. Ignored in bulk mode, where you specify it per line.
 
 `--kometa` saves artwork to your Kometa asset directory instead of applying it to Plex. Not needed if **Save artwork to Kometa asset directory** is on. Existing assets in the directory are not overwritten unless `--force` is also given.
 
@@ -452,7 +451,7 @@ You can also use the [Radarr and/or Sonarr webhook](#automatic-artwork-for-new-i
 - **Movies:** When Artwork Curator receives an upgrade notification from Radarr and the movie carries an `Overlay` label in Plex, it triggers a Kometa overlays run to refresh the overlay for the new file. Because movies do not support staged assets, non-upgrade movie imports bypass the staged asset check.
 If no staged assets are found for a new episode—or if a movie import is not an upgrade—Artwork Curator falls back to the TPDb users pipeline whenever matching TPDb user assets are cached.
 
-Finally, if you're using the asset directory and are running Artwork Curator as a Docker container, the app detects it (via the `RUNNING_IN_DOCKER` environment variable) and hardcodes the Kometa base directory to `/assets`, the temp directory to `/temp` and the Kometa config directory to `/kometa_config`. Map your real asset, temp and Kometa config folders to those paths in the container. Your real paths stay in `config.json`, so running the app outside the container still works too. **Run Kometa on new or updated assets** requires Artwork Curator to be able to communicate with the Docker socket. This can be achieved by mounting it directly in the container or (more secure) through a Docker socket proxy. Check the [Docker compose example](#docker-recommended) for examples on how to configure both options. If the `kometa_base` path is not defined the option to enable Kometa asset directory will be disabled. Likewise, if the `kometa_config` path is not defined or Artwork Curator can't communicate with the Docker socket the option to enabled Kometa auto-run will be disabled.
+Finally, if you're using the asset directory and are running Artwork Curator as a Docker container, the app detects it and hardcodes the Kometa base directory to `/assets`, the temp directory to `/temp` and the Kometa config directory to `/kometa_config`. Map your real asset, temp and Kometa config folders to those paths in the container via bind mounts in your `docker-compose.yml`file. Your real paths stay in `config.json`, so running the app outside the container still works too. **Run Kometa on new or updated assets** requires Artwork Curator to be able to communicate with the Docker socket. This can be achieved by mounting it directly in the container or (more secure) through a Docker socket proxy. Check the [Docker compose example](#docker-recommended) for examples on how to configure both options. If the `kometa_base` path is not defined the option to enable Kometa asset directory will be disabled. Likewise, if the `kometa_config` path is not defined or Artwork Curator can't communicate with the Docker socket the option to enabled Kometa auto-run will be disabled.
 
 ### Plex Local Media Assets
 Turn on **Save as Plex local media assets** and artwork is saved to your media folders right next to your media files. This mode requires Artwork Curator to have access to the same media folders as Plex. Depending on your environment, it may require configuring path mappings if Plex and Artwork Curator see paths differently. In addition, if Artwork Uploder is running as a docker container, you must bind-mount all media folders to the container through the `docker-compose.yml` file. Check the provided [Docker compose example](#docker-recommended) for details.
@@ -687,7 +686,7 @@ The timeout can be customized under **Additional Settings** > **Timeouts and Ret
 ## Scraping issues
 
 ### "Can't scrape URL"
-- Verify the URL is from a supported source (ThePosterDB or MediUX).
+- Verify the URL is from a supported source (ThePosterDB or Mediux).
 - Check your internet connection.
 - Some scrapers may be rate-limited. Wait a few minutes and try again.
 
