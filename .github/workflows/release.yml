@@ -69,7 +69,7 @@ jobs:
         id: docker_meta
         uses: docker/metadata-action@v5
         with:
-          images: nakedroboticcore/artwork-curator
+          images: ghcr.io/nakedroboticcore/artwork-curator
           tags: |
             type=raw,value=latest
             type=raw,value=${{ steps.get_version.outputs.VERSION }}
