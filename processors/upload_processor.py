@@ -452,7 +452,7 @@ class UploadProcessor:
                     raise ShowNotFound(f"{title} ({year}) • {author} | Not available on Plex")
                 elif is_numeric(artwork['season']) and is_numeric(artwork['episode']):
                     description = f"{title} ({year}) • {author} • {season} • Episode {artwork['episode']:02}"
-                elif (artwork['episode'] is None or artwork['episode'] == "Cover") and is_numeric(artwork['season']):
+                elif (artwork['episode'] is None or artwork['episode'] in ["Cover", "Backdrop"]) and is_numeric(artwork['season']):
                     description = f"{title} ({year}) • {author} • {season}"
                 elif artwork['season'] is None or artwork['season'] in ["Cover", "Backdrop"] or isinstance(artwork['season'], str) and artwork['season'].startswith("SquareArt"):
                     description = f"{title} ({year}) • {author}"
@@ -532,14 +532,19 @@ class UploadProcessor:
                             item_path = normalize_path(_season.episodes()[0].media[0].parts[0].file)
                             final_path = os.path.dirname(item_path)
 
-                        if artwork['episode'] == "Cover" or artwork['episode'] is None:
+                        if artwork['episode'] in ["Cover", "Backdrop"] or artwork['episode'] is None:
                             # This is a season cover
                             if is_season_available or (self.staging and season != "Specials"):
                                 self.callbacks.debug(f"Staging is {'enabled' if self.staging else 'disabled'}")
-                                file_name = f"Season{artwork['season']:02}"
-
-                                if artwork['season'] == 0 and self.local_assets:
-                                    file_name = "season-specials-poster"
+                                if artwork['episode'] == "Cover":
+                                    file_name = f"Season{artwork['season']:02}"
+                                    if artwork['season'] == 0 and self.local_assets:
+                                        file_name = "season-specials-poster"
+                                elif artwork['episode'] == "Backdrop":
+                                    separator = "-" if self.local_assets else "_"
+                                    file_name = f"Season{artwork['season']:02}{separator}background"
+                                    if artwork['season'] == 0 and self.local_assets:
+                                        file_name = "season-specials-background"
 
                                 if not self.kometa:
                                     upload_target = _season

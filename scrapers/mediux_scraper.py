@@ -252,9 +252,9 @@ class MediuxScraper:
 
             for s in show.get("seasons", []):
                 season_num = s.get("seasonNumber")
-                for slot_key, file_type in (
-                    ("poster", FileType.SEASON_COVER.value),
-                    ("backdrop", FileType.BACKGROUND.value)
+                for slot_key, file_type, episode_type in (
+                    ("poster", FileType.SEASON_COVER.value, "Cover"),
+                    ("backdrop", FileType.BACKGROUND.value, "Backdrop")
                 ):
                     asset = s.get(slot_key)
                     if not asset:
@@ -265,7 +265,7 @@ class MediuxScraper:
                     if self._is_included(idx, file_type, image_stub, label, season=season_num):
                         self.tv_artwork.setdefault(show_key, []).append({
                             "season": season_num,
-                            "episode": "Cover" if slot_key == "poster" else None,
+                            "episode": episode_type,
                             "url": self._build_asset_url(asset),
                             "id": image_stub,
                             "file_type": file_type,
