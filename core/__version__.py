@@ -5,8 +5,8 @@ This module provides version metadata for the application.
 Import version information from here rather than hardcoding it elsewhere.
 """
 
-__version__ = "1.7.2"
-__version_info__ = (1, 7, 2, "patch")
+__version__ = "1.7.3"
+__version_info__ = (1, 7, 3, "patch")
 __author__ = "nakedroboticcore"
 __license__ = "MIT"
 __url__ = "https://github.com/nakedroboticcore/artwork-curator"
