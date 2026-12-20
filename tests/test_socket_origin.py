@@ -9,6 +9,8 @@ origin check that runs is the one the real server runs.
 
 import pytest
 
+import core.globals as app_globals
+
 HANDSHAKE = "/socket.io/?EIO=4&transport=polling"
 
 
@@ -21,6 +23,21 @@ def test_a_handshake_from_another_site_is_refused(web_harness):
     response = handshake(web_harness, "http://evil.example")
 
     assert response.status_code == 400
+    assert "Access-Control-Allow-Origin" not in response.headers
+
+
+@pytest.mark.unit
+def test_an_opaque_origin_is_refused(web_harness):
+    """A sandboxed iframe or a file:// page sends the literal Origin null."""
+    assert handshake(web_harness, "null").status_code == 400
+
+
+@pytest.mark.unit
+def test_a_handshake_with_no_origin_is_accepted_without_cors_headers(web_harness):
+    """A same origin polling GET carries no Origin, and nor does a client outside a browser."""
+    response = web_harness.http_client().get(HANDSHAKE)
+
+    assert response.status_code == 200
     assert "Access-Control-Allow-Origin" not in response.headers
 
 
@@ -54,6 +71,21 @@ def test_a_handshake_from_the_external_url_is_accepted(web_harness):
 
 
 @pytest.mark.unit
+def test_the_external_url_matches_whatever_its_case(web_harness):
+    web_harness.config.external_url = "https://Artwork.Example.com"
+
+    assert handshake(web_harness, "https://artwork.example.com").status_code == 200
+
+
+@pytest.mark.unit
+def test_the_origin_check_holds_before_a_config_is_loaded(web_harness, monkeypatch):
+    monkeypatch.setattr(app_globals, "config", None)
+
+    assert handshake(web_harness, "http://localhost").status_code == 200
+    assert handshake(web_harness, "http://evil.example").status_code == 400
+
+
+@pytest.mark.unit
 def test_the_apps_own_host_still_connects_when_an_external_url_is_set(web_harness):
     """Somebody behind a reverse proxy still opens the app by its LAN address now and then."""
     web_harness.config.external_url = "https://artwork.example.com"
@@ -69,7 +101,7 @@ def test_a_page_on_a_sibling_of_the_external_url_is_refused(web_harness):
 
 
 @pytest.mark.unit
-def test_the_session_cookie_is_not_sent_on_a_cross_site_request(web_harness):
+def test_the_session_cookie_is_set_same_site_lax(web_harness):
     http_client = web_harness.http_client()
     with http_client.session_transaction() as flask_session:
         flask_session["authenticated"] = True
