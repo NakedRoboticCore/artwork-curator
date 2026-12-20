@@ -214,8 +214,11 @@ def test_load_handler_reports_a_rejected_name_without_the_contents(bulk_socket, 
 def test_rename_handler_reports_a_rejected_name(bulk_socket, tmp_path, outside_file):
     bulk_socket.emit("rename_bulk_file", {"instance_id": "abc", "old_filename": "../escape.txt", "new_filename": "stolen.txt"})
 
-    renamed = replies_to(bulk_socket, "rename_bulk_file")
+    received = bulk_socket.get_received()
+    renamed = [m["args"][0] for m in received if m["name"] == "rename_bulk_file"]
+    statuses = [m["args"][0] for m in received if m["name"] == "status_update"]
     assert renamed and renamed[0]["renamed"] is False
+    assert statuses and statuses[0]["color"] == "danger"
     assert outside_file.exists()
     assert not (bulk_dir(tmp_path) / "stolen.txt").exists()
 
@@ -224,6 +227,48 @@ def test_rename_handler_reports_a_rejected_name(bulk_socket, tmp_path, outside_f
 def test_delete_handler_reports_a_rejected_name(bulk_socket, outside_file):
     bulk_socket.emit("delete_bulk_file", {"instance_id": "abc", "filename": "../escape.txt"})
 
-    deleted = replies_to(bulk_socket, "delete_bulk_file")
+    received = bulk_socket.get_received()
+    deleted = [m["args"][0] for m in received if m["name"] == "delete_bulk_file"]
+    statuses = [m["args"][0] for m in received if m["name"] == "status_update"]
     assert deleted and deleted[0]["deleted"] is False
+    assert statuses and statuses[0]["color"] == "danger"
     assert outside_file.exists()
+
+
+# * The scheduler route to the same files ---
+
+@pytest.fixture
+def schedule_history(tmp_path, monkeypatch):
+    from services.run_history import RunHistory
+    real_history = RunHistory(str(tmp_path / "run_history.json"))
+    monkeypatch.setattr("artwork_curator.RunHistory", lambda: real_history)
+    return real_history
+
+
+@pytest.mark.unit
+def test_a_schedule_naming_a_file_outside_does_not_read_it(service, outside_file, schedule_history, monkeypatch):
+    """add_schedule stores a client-supplied file name, and the scheduler later reads
+    it through find_bulk_file. The socket tests above cover only the four bulk file
+    events, so this route needs its own test."""
+    from unittest.mock import patch
+
+    import core.globals as app_globals
+    from artwork_curator import process_bulk_file_on_schedule
+    from core.enums import RunOutcome
+    from models.instance import Instance
+
+    monkeypatch.setattr(app_globals, "bulk_file_service", service)
+
+    with (
+        patch("artwork_curator.run_bulk_import_scrape_in_thread") as mock_run,
+        patch("artwork_curator.log_to_file"),
+        patch("artwork_curator.send_notification"),
+        patch("artwork_curator.update_log"),
+    ):
+        process_bulk_file_on_schedule(Instance(mode="cli"), "../escape.txt", "schedule-id")
+
+    mock_run.assert_not_called()
+    runs = schedule_history.get_runs()
+    assert len(runs) == 1
+    assert runs[0]["outcome"] == RunOutcome.FAILED.value
+    assert outside_file.read_text(encoding="utf-8") == SECRET

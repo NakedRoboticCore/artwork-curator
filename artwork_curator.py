@@ -793,7 +793,7 @@ def rename_bulk_import_file(instance: Instance, old_name, new_name) -> bool:
             return True
         except Exception as e:
             notify_web(instance, "rename_bulk_file", {"renamed": False, "old_filename": old_name})
-            update_status(instance, f"Could not rename {old_name}", StatusColor.WARNING.value)
+            update_status(instance, f"Could not rename {old_name}", StatusColor.DANGER.value)
             update_log(instance, f"🔴 Could not rename bulk import file '{old_name}'")
             debug_me(f"Could not rename bulk import file '{old_name}': {e}")
     return False
@@ -808,7 +808,7 @@ def delete_bulk_import_file(instance: Instance, file_name) -> bool:
             return True
         except Exception as e:
             notify_web(instance, "delete_bulk_file", {"deleted": False, "filename": file_name})
-            update_status(instance, f"Could not delete {file_name}", StatusColor.WARNING.value)
+            update_status(instance, f"Could not delete {file_name}", StatusColor.DANGER.value)
             update_log(instance, f"🔴 Could not delete bulk import file '{file_name}'")
             debug_me(f"Could not delete bulk import file '{file_name}': {e}")
     return False
