@@ -119,3 +119,33 @@ def test_load_config_answers_only_the_socket_that_asked(web_harness):
 
     assert [message for message in asking.get_received() if message["name"] == "load_config"]
     assert not [message for message in watching.get_received() if message["name"] == "load_config"]
+
+
+@pytest.mark.unit
+def test_a_malformed_external_url_does_not_shut_the_app_out(web_harness):
+    """save_config does not validate external_url, and the settings page that would fix a bad
+       value runs over this socket. So a value urlsplit cannot parse must not break the check."""
+    web_harness.config.external_url = "https://[artwork.example.com"
+
+    assert handshake(web_harness, "http://localhost").status_code == 200
+    assert handshake(web_harness, "http://evil.example").status_code == 400
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("external_url, origin", [
+    ("https://artwork.example.com:443", "https://artwork.example.com"),
+    ("http://artwork.example.com:80/", "http://artwork.example.com"),
+])
+def test_an_external_url_that_states_the_default_port_matches_the_browser_origin(web_harness, external_url, origin):
+    """A browser leaves the default port out of the Origin it sends."""
+    web_harness.config.external_url = external_url
+
+    assert handshake(web_harness, origin).status_code == 200
+
+
+@pytest.mark.unit
+def test_an_external_url_on_another_port_still_needs_that_port(web_harness):
+    web_harness.config.external_url = "https://artwork.example.com:8443"
+
+    assert handshake(web_harness, "https://artwork.example.com:8443").status_code == 200
+    assert handshake(web_harness, "https://artwork.example.com").status_code == 400

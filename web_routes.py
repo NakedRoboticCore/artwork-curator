@@ -102,9 +102,27 @@ def socket_origin_allowed(origin, environ):
         allowed.add(f"{forwarded_scheme}://{forwarded_host}")
     config = globals.config if hasattr(globals, 'config') and globals.config else None
     if config and config.external_url:
-        external = urlsplit(config.external_url)
-        allowed.add(f"{external.scheme}://{external.netloc}")
+        external_origin = origin_of_external_url(config.external_url)
+        if external_origin:
+            allowed.add(external_origin)
     return origin.lower() in {entry.lower() for entry in allowed}
+
+def origin_of_external_url(external_url):
+    """The Origin a browser sends for a page under external_url, or None if it cannot be parsed.
+
+       save_config does not validate external_url, and the settings page that would fix a bad
+       value runs over the socket, so a parse error must skip the entry rather than fail the check.
+       A browser leaves the default port out of the Origin, so :443 on https and :80 on http go."""
+    try:
+        external = urlsplit(external_url)
+    except ValueError:
+        return None
+    scheme = external.scheme.lower()
+    host = external.netloc.rpartition('@')[2]
+    default_port = {'https': ':443', 'http': ':80'}.get(scheme)
+    if default_port and host.endswith(default_port):
+        host = host[:-len(default_port)]
+    return f"{scheme}://{host}"
 
 def create_web_socket(web_app):
     """Build the Socket.IO server the web UI runs over. Every UI action and the whole config go
