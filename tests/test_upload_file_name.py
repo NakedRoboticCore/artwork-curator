@@ -87,17 +87,18 @@ def upload(tmp_path, monkeypatch):
         lambda instance, **kwargs: processed.append(kwargs["zip_title"]),
     )
 
-    def send(file_name, payload):
-        socket.handlers["upload_artwork_chunk"]({
+    def send(file_name, payload, chunk_index=0):
+        ack = socket.handlers["upload_artwork_chunk"]({
             "instance_id": "abc",
             "fileName": file_name,
             "chunkData": base64.b64encode(payload).decode(),
-            "chunkIndex": 0,
+            "chunkIndex": chunk_index,
             "totalChunks": 1,
-            "totalSize": len(payload) / 1000000,
+            "totalSize": 1.0,
             "startTime": 1_700_000_000_000,
             "currentTime": 1_700_000_001_000,
         })
+        assert ack == "ok"
         socket.handlers["upload_complete"]({
             "instance_id": "abc",
             "fileName": file_name,
@@ -154,6 +155,29 @@ def test_a_name_with_no_file_in_it_is_rejected(upload, file_name):
     assert app_globals.scrapes_running == 0
     assert _was_reported_as_an_error(upload.messages)
     assert upload.processed == []
+
+
+@pytest.mark.unit
+def test_a_missing_name_is_rejected(upload):
+    # Only the first chunk reads the name as text, so a client that starts at chunk 1 and never
+    # sends a name reaches save_uploaded_file with None.
+    upload(None, b"not a zip", chunk_index=1)
+
+    assert _left_behind(upload.temp_root) == []
+    assert app_globals.scrapes_running == 0
+    assert _was_reported_as_an_error(upload.messages)
+    assert upload.processed == []
+
+
+@pytest.mark.unit
+def test_a_rejected_name_leaves_another_running_upload_counted(upload, monkeypatch):
+    monkeypatch.setattr(app_globals, "scrapes_running", 1)
+
+    upload("../escaped.txt", b"not a zip")
+
+    assert app_globals.scrapes_running == 1
+    assert ("scrape_state", {"running": False, "type": "upload"}, None) not in upload.messages
+    assert _was_reported_as_an_error(upload.messages)
 
 
 @pytest.mark.unit
