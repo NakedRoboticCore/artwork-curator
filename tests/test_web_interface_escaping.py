@@ -350,3 +350,17 @@ def test_each_kind_of_label_cell_shows_what_load_run_history_sent(built_label_ce
         assert ["deleteRun", "2026-12-21T00:00:00+00:00", MARKUP_RUNS[kind]["label_text"]] \
             in built_label_cells[kind]["calls"]
     assert built_label_cells["url_error"]["calls"] == []
+
+
+@pytest.mark.unit
+def test_a_url_the_server_could_not_read_still_shows_the_parse_error(script):
+    """The handler marks an https label it could not parse as url_error, and the cell shows
+    Error parsing URL with the label as its title. This reads the script, so it holds where
+    node is missing and the label cell tests above skip."""
+    cell = _function_source(script, "runLabelCell")
+    branch = re.search(r'if \(run\.label_kind === "url_error"\) \{(.*?)\n    \}', cell, re.DOTALL)
+
+    assert branch is not None
+    assert "Error parsing URL" in branch.group(1)
+    assert re.search(r"\.title\s*=\s*label;", branch.group(1))
+    assert "innerHTML" not in branch.group(1)
