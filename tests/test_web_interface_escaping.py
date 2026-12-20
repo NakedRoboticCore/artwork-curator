@@ -562,3 +562,64 @@ def test_no_server_text_in_the_python_sources_carries_markup(function, keyword):
     }
 
     assert offenders == {}
+
+
+def _remaining_log_references(source):
+    """The name bound by the loop over data.remaining_logs, and each line that reads one of
+    its two fields."""
+    loop = re.search(r"data\.remaining_logs\.forEach\(\(?(\w+)", source)
+    assert loop is not None, "no loop over data.remaining_logs"
+    name = loop.group(1)
+    field = re.compile(r"\b%s\.(file_name|reason)\b" % re.escape(name))
+    return name, [line.strip() for line in source.splitlines() if field.search(line)]
+
+
+@pytest.mark.unit
+def test_the_clear_history_summary_reads_both_fields_of_each_remaining_log(script):
+    """A scanner that found neither field would pass the check below without reading any."""
+    name, lines = _remaining_log_references(_function_source(script, "clearHistory"))
+
+    assert any(f"{name}.file_name" in line for line in lines)
+    assert any(f"{name}.reason" in line for line in lines)
+
+
+@pytest.mark.unit
+def test_the_clear_history_summary_writes_each_remaining_log_as_text(script):
+    """A log file name comes from the run label, so a bulk file name with a tag in it gives a
+    log file name with the tag in it. The table of log files the history could not delete
+    puts each name and its reason in a cell with textContent, never through innerHTML."""
+    clear_history = _function_source(script, "clearHistory")
+    name, lines = _remaining_log_references(clear_history)
+    as_text = re.compile(r"^\w+\.textContent\s*=\s*%s\.(file_name|reason);$" % re.escape(name))
+
+    assert [line for line in lines if not as_text.match(line)] == []
+    assert re.search(r"insertAdjacentHTML|outerHTML", clear_history) is None
+
+
+def _nested_function_source(source, name):
+    """The source of a function declared inside another, from its declaration to its
+    closing brace."""
+    declaration = re.search(r"^[ \t]+function %s\(" % re.escape(name), source, re.MULTILINE)
+    assert declaration is not None, name
+    return _function_source(source[declaration.start():].lstrip(" \t"), name)
+
+
+@pytest.mark.unit
+def test_the_schedule_description_reads_the_schedule_fields(script):
+    """A scanner that found another function would pass the checks below without reading
+    the schedule fields."""
+    describe = _nested_function_source(script, "describeSchedule")
+
+    assert "s.time" in describe
+    assert "s.interval_value" in describe
+
+
+@pytest.mark.unit
+def test_the_schedule_description_builds_no_markup(script):
+    """The daily time and the interval reach the server as typed and are stored as they
+    are, so the schedule list puts them on the page as text, never through innerHTML."""
+    describe = _nested_function_source(script, "describeSchedule")
+
+    assert TAG.search(describe) is None
+    assert re.search(r"innerHTML|outerHTML|insertAdjacentHTML", describe) is None
+    assert re.search(r"innerHTML\s*=\s*describeSchedule", script) is None
