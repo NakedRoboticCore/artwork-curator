@@ -10,6 +10,7 @@ origin check that runs is the one the real server runs.
 import pytest
 
 import core.globals as app_globals
+from web_routes import origin_of_external_url
 
 HANDSHAKE = "/socket.io/?EIO=4&transport=polling"
 
@@ -129,6 +130,23 @@ def test_a_malformed_external_url_does_not_shut_the_app_out(web_harness):
 
     assert handshake(web_harness, "http://localhost").status_code == 200
     assert handshake(web_harness, "http://evil.example").status_code == 400
+
+
+@pytest.mark.unit
+def test_an_external_url_that_is_not_a_string_does_not_shut_the_app_out(web_harness):
+    """The settings page writes a string, but a hand edited config can hold a number or a list."""
+    for external_url in (443, ["https://artwork.example.com"]):
+        web_harness.config.external_url = external_url
+
+        assert handshake(web_harness, "http://localhost").status_code == 200
+        assert handshake(web_harness, "http://evil.example").status_code == 400
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("external_url", [443, ["https://artwork.example.com"]])
+def test_an_external_url_that_is_not_a_string_has_no_origin(external_url):
+    """Only a hand edited config holds a value that is not a string, but urlsplit raises on it."""
+    assert origin_of_external_url(external_url) is None
 
 
 @pytest.mark.unit

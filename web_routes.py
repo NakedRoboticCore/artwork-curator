@@ -112,7 +112,10 @@ def origin_of_external_url(external_url):
 
        save_config does not validate external_url, and the settings page that would fix a bad
        value runs over the socket, so a parse error must skip the entry rather than fail the check.
-       A browser leaves the default port out of the Origin, so :443 on https and :80 on http go."""
+       A browser leaves the default port out of the Origin, so :443 on https and :80 on http go.
+       A hand edited config can hold a number or a list there, which urlsplit raises on too."""
+    if not isinstance(external_url, str):
+        return None
     try:
         external = urlsplit(external_url)
     except ValueError:
