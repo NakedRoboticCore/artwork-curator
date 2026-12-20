@@ -1567,8 +1567,24 @@ def save_uploaded_file(
     temp_zip_folder = tempfile.mkdtemp()
     extract_dir = tempfile.mkdtemp()
     try:
-        # Move to a proper file location with correct filename for processing
-        temp_zip_path = os.path.join(temp_zip_folder, file_name)
+        # Move to a proper file location with correct filename for processing. The name is whatever
+        # the socket client sent, so it has to be a bare file name that lands directly in
+        # temp_zip_folder. A ../ or an absolute path would otherwise write the upload anywhere.
+        safe_name = os.path.basename(file_name or "")
+        temp_zip_path = os.path.realpath(os.path.join(temp_zip_folder, safe_name))
+        if not safe_name or safe_name != file_name or os.path.dirname(temp_zip_path) != os.path.realpath(temp_zip_folder):
+            debug_me(f"Rejected upload file name {file_name!r}")
+            update_log(instance, f"❌ {file_name} • Upload rejected, the file name is not valid")
+            update_status(instance, "Upload rejected, the file name is not valid", color=StatusColor.DANGER.value)
+            globals.scrapes_running -= 1
+            if globals.scrapes_running <= 0:
+                globals.scrapes_running = 0
+                globals.cancel_scrape = False
+                globals.scrape_type = "stopped"
+                globals.main_bar["active"] = False
+                notify_web(instance, "scrape_state", { "running": False, "type": "upload" })
+                notify_web(instance, "progress_bar", { "percent": 100, "message": f"{file_name} • Upload rejected, the file name is not valid", "bar_speed": "fast" })
+            return
 
         shutil.move(temp_upload_path, temp_zip_path)
         debug_me(f"Moved {file_name} to temporary path: {temp_zip_folder}")
