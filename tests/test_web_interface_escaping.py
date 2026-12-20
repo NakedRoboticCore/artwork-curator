@@ -10,8 +10,10 @@ which puts it on the page as text whatever it contains. It is the same reasoning
 Apprise URL row, which assigns its URL as a property for the same reason.
 
 This reads the shipped script rather than running it: there is no JavaScript test runner
-here, and adding one for five call sites would cost more than it is worth. What it cannot
-see is which element a value lands in, only that it lands in one by textContent.
+here, and adding one for five call sites would cost more than it is worth. Mostly it cannot
+see which element a value lands in, only that it lands in one by textContent. The clear
+history table and the schedule list build their elements one by one, so a missing append
+drops a value from the page, and there it follows each element up its append calls.
 
 The run history label and outcome cells are the exception. They are built with DOM calls
 rather than written as markup, and when node is installed the label cell builder runs
@@ -623,3 +625,75 @@ def test_the_schedule_description_builds_no_markup(script):
     assert TAG.search(describe) is None
     assert re.search(r"innerHTML|outerHTML|insertAdjacentHTML", describe) is None
     assert re.search(r"innerHTML\s*=\s*describeSchedule", script) is None
+
+
+def _parents(source):
+    """Each element passed to an append or appendChild call, and the element it went into."""
+    parents = {}
+    for call in re.finditer(r"\b(\w+)\.append(?:Child)?\(([\w\s,\"]*)\)", source):
+        for child in call.group(2).split(","):
+            if re.fullmatch(r"\w+", child.strip()):
+                parents[child.strip()] = call.group(1)
+    return parents
+
+
+def _ancestors(source, name):
+    """The elements name went into, one append at a time, nearest first."""
+    parents, chain = _parents(source), []
+    while name in parents and parents[name] not in chain:
+        name = parents[name]
+        chain.append(name)
+    return chain
+
+
+def _assigned(source, property_pattern):
+    """Each element name that property_pattern, a regex for a property assignment, follows."""
+    return re.findall(r"\b(\w+)%s" % property_pattern, source)
+
+
+@pytest.mark.unit
+def test_each_remaining_log_reaches_the_modal_in_a_table_cell(script):
+    """A cell written with textContent but never appended leaves the summary without the
+    log files the history could not delete, and every check above still passes."""
+    clear_history = _function_source(script, "clearHistory")
+    name, _ = _remaining_log_references(clear_history)
+    tags = dict(re.findall(r'\b(\w+)\s*=\s*document\.createElement\("(\w+)"\)', clear_history))
+    cells = _assigned(clear_history, r"\.textContent\s*=\s*%s\.(?:file_name|reason);" % re.escape(name))
+
+    assert len(cells) == 2
+    for cell in cells:
+        chain = _ancestors(clear_history, cell)
+        assert [tags.get(element) for element in [cell] + chain[:-1]] == ["td", "tr", "tbody", "table"]
+        assert chain[-1:] == ["modalMessage"]
+
+
+@pytest.mark.unit
+def test_the_remaining_log_table_heads_its_two_columns(script):
+    clear_history = _function_source(script, "clearHistory")
+    tables = re.findall(r'\b(\w+)\s*=\s*document\.createElement\("table"\)', clear_history)
+
+    assert len(tables) == 1
+    assert re.search(r"\b%s\.innerHTML\s*=\s*'<thead>[^']*>Log File<[^']*>Reason<[^']*</thead>';" % tables[0],
+                     clear_history)
+
+
+@pytest.mark.unit
+def test_each_part_of_the_schedule_description_reaches_the_schedule_list(script):
+    """describeSchedule hands back a fragment, so a part never appended to it, or a fragment
+    never appended to the row's label, drops out of the list with every check above green."""
+    describe = _nested_function_source(script, "describeSchedule")
+    fragments = re.findall(r"\b(\w+)\s*=\s*document\.createDocumentFragment\(\);", describe)
+    badges = _assigned(describe, r"\.textContent\s*=\s*formattedNextRun;")
+    icons = _assigned(describe, r"\.className\s*=\s*`[^`]*\$\{iconClass\}[^`]*`;")
+
+    assert len(fragments) == 1 and len(badges) == 1 and len(icons) == 1
+    assert _assigned(describe, r"\.title\s*=\s*titleText;") == icons
+    for part in ["text", badges[0], icons[0]]:
+        assert _ancestors(describe, part) == fragments, part
+    assert re.search(r"\breturn %s;" % fragments[0], describe)
+
+    render = _nested_function_source(script, "renderScheduleList")
+    labels = _assigned(render, r"\.appendChild\(describeSchedule\(s\)\);")
+
+    assert len(labels) == 1
+    assert _ancestors(render, labels[0])[-1:] == ["scheduleListEl"]
