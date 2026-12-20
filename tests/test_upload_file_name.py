@@ -158,6 +158,28 @@ def test_a_name_with_no_file_in_it_is_rejected(upload, file_name):
 
 
 @pytest.mark.unit
+def test_a_name_with_a_null_byte_is_rejected(upload):
+    # No browser sends this, but a hand written socket client can, and the path functions raise
+    # on it rather than answering.
+    upload("a\x00b.zip", b"not a zip")
+
+    assert _left_behind(upload.temp_root) == []
+    assert app_globals.scrapes_running == 0
+    assert _was_reported_as_an_error(upload.messages)
+    assert upload.processed == []
+
+
+@pytest.mark.unit
+def test_a_plain_name_that_is_not_a_zip_is_reported_and_stops_the_upload(upload):
+    upload("set.zip", b"not a zip")
+
+    assert _left_behind(upload.temp_root) == []
+    assert app_globals.scrapes_running == 0
+    assert _was_reported_as_an_error(upload.messages)
+    assert upload.processed == []
+
+
+@pytest.mark.unit
 def test_a_missing_name_is_rejected(upload):
     # Only the first chunk reads the name as text, so a client that starts at chunk 1 and never
     # sends a name reaches save_uploaded_file with None.

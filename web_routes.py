@@ -1608,21 +1608,13 @@ def save_uploaded_file(
         # Move to a proper file location with correct filename for processing. The name is whatever
         # the socket client sent, so it has to be a bare file name that lands directly in
         # temp_zip_folder. A ../ or an absolute path would otherwise write the upload anywhere.
+        # A NUL byte is checked first because the path functions raise on it rather than answering.
         safe_name = os.path.basename(file_name or "")
-        temp_zip_path = os.path.realpath(os.path.join(temp_zip_folder, safe_name))
-        if not safe_name or safe_name != file_name or os.path.dirname(temp_zip_path) != os.path.realpath(temp_zip_folder):
-            debug_me(f"Rejected upload file name {file_name!r}")
-            update_log(instance, f"❌ {file_name} • Upload rejected, the file name is not valid")
-            update_status(instance, "Upload rejected, the file name is not valid", color=StatusColor.DANGER.value)
-            globals.scrapes_running -= 1
-            if globals.scrapes_running <= 0:
-                globals.scrapes_running = 0
-                globals.cancel_scrape = False
-                globals.scrape_type = "stopped"
-                globals.main_bar["active"] = False
-                notify_web(instance, "scrape_state", { "running": False, "type": "upload" })
-                notify_web(instance, "progress_bar", { "percent": 100, "message": f"{file_name} • Upload rejected, the file name is not valid", "bar_speed": "fast" })
+        if (not safe_name or safe_name != file_name or "\x00" in safe_name
+                or os.path.dirname(os.path.realpath(os.path.join(temp_zip_folder, safe_name))) != os.path.realpath(temp_zip_folder)):
+            reject_upload(instance, file_name, "the file name is not valid")
             return
+        temp_zip_path = os.path.join(temp_zip_folder, safe_name)
 
         shutil.move(temp_upload_path, temp_zip_path)
         debug_me(f"Moved {file_name} to temporary path: {temp_zip_folder}")
@@ -1630,17 +1622,21 @@ def save_uploaded_file(
         debug_me(f"Saved ZIP file: {temp_zip_path}")
 
         update_log(instance, f"📦 {os.path.basename(temp_zip_path)} • Extracting ZIP file and parsing files...")
-        artwork_dict, skipped, zip_title, zip_author, zip_source = extract_and_list_zip(
-            instance,
-            zip_path=temp_zip_path,
-            extract_dir=extract_dir,
-            filename_pattern=filename_pattern,
-            filters=filters,
-            plex_title=plex_title,
-            plex_year=plex_year,
-            check_image_orientation_func=check_image_orientation_func,
-            sort_key_func=sort_key_func
-        )
+        try:
+            artwork_dict, skipped, zip_title, zip_author, zip_source = extract_and_list_zip(
+                instance,
+                zip_path=temp_zip_path,
+                extract_dir=extract_dir,
+                filename_pattern=filename_pattern,
+                filters=filters,
+                plex_title=plex_title,
+                plex_year=plex_year,
+                check_image_orientation_func=check_image_orientation_func,
+                sort_key_func=sort_key_func
+            )
+        except zipfile.BadZipFile:
+            reject_upload(instance, file_name, "the file is not a ZIP archive")
+            return
         if globals.cancel_scrape:
             notify_web(instance, "progress_bar", {"message": "Parsing canceled by user...", "percent": 100})#, "bar_type": bar_type, "bar_speed": bar_speed})
             globals.main_bar["active"] = False
@@ -1697,6 +1693,20 @@ def save_uploaded_file(
         shutil.rmtree(temp_zip_folder, ignore_errors=True)
         shutil.rmtree(extract_dir, ignore_errors=True)
         debug_me(f"Removed temporary directories {temp_zip_folder} and {extract_dir}")
+
+def reject_upload(instance: Instance, file_name: str, reason: str):
+    """Tell the client an upload was refused and stop counting it as running."""
+    debug_me(f"Rejected upload {file_name!r}: {reason}")
+    update_log(instance, f"❌ {file_name} • Upload rejected, {reason}")
+    update_status(instance, f"Upload rejected, {reason}", color=StatusColor.DANGER.value)
+    globals.scrapes_running -= 1
+    if globals.scrapes_running <= 0:
+        globals.scrapes_running = 0
+        globals.cancel_scrape = False
+        globals.scrape_type = "stopped"
+        globals.main_bar["active"] = False
+        notify_web(instance, "scrape_state", { "running": False, "type": "upload" })
+        notify_web(instance, "progress_bar", { "percent": 100, "message": f"{file_name} • Upload rejected, {reason}", "bar_speed": "fast" })
 
 def extract_and_list_zip(
     instance: Instance,
