@@ -54,7 +54,7 @@ class _StubOAuthSession:
 
 
 @pytest.fixture(params=NOT_A_STRING)
-def oidc_harness(request, web_harness, monkeypatch):
+def oidc_harness_with_external_url_not_a_string(request, web_harness, monkeypatch):
     web_harness.config.oidc_enabled = True
     web_harness.config.oidc_issuer = "https://idp.example"
     web_harness.config.oidc_scopes = ["openid", "profile"]
@@ -67,16 +67,16 @@ def oidc_harness(request, web_harness, monkeypatch):
 
 
 @pytest.mark.unit
-def test_the_oidc_login_redirects_to_the_provider(oidc_harness):
-    response = oidc_harness.http_client().post("/login", data={"oidc-login": "1"})
+def test_the_oidc_login_still_redirects_to_the_provider(oidc_harness_with_external_url_not_a_string):
+    response = oidc_harness_with_external_url_not_a_string.http_client().post("/login", data={"oidc-login": "1"})
 
     assert response.status_code == 302
     assert response.location.startswith("https://idp.example/authorize")
 
 
 @pytest.mark.unit
-def test_the_oidc_callback_logs_the_user_in(oidc_harness):
-    client = oidc_harness.http_client()
+def test_the_oidc_callback_still_logs_the_user_in(oidc_harness_with_external_url_not_a_string):
+    client = oidc_harness_with_external_url_not_a_string.http_client()
     with client.session_transaction() as flask_session:
         flask_session["oauth_state"] = "a-state"
 
@@ -87,8 +87,8 @@ def test_the_oidc_callback_logs_the_user_in(oidc_harness):
 
 
 @pytest.mark.unit
-def test_an_oidc_logout_returns_to_the_login_page_through_the_provider(oidc_harness):
-    client = oidc_harness.http_client()
+def test_an_oidc_logout_still_returns_to_the_login_page_through_the_provider(oidc_harness_with_external_url_not_a_string):
+    client = oidc_harness_with_external_url_not_a_string.http_client()
     with client.session_transaction() as flask_session:
         flask_session["authenticated"] = True
         flask_session["auth_type"] = "oidc"
