@@ -2126,6 +2126,93 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 });
 
+// The delete control that sits beside a run label.
+function runDeleteIcon(run) {
+    const icon = document.createElement("i");
+    icon.className = "bi bi-trash3 inline-run-btn text-danger cursor-pointer";
+    icon.style.cursor = "pointer";
+    icon.style.fontSize = "0.8rem";
+    icon.title = "Delete run";
+    icon.addEventListener("click", () => deleteRun(run.started_at, run.label_text));
+    return icon;
+}
+
+// The label cell of a run history row. The label is a bulk file name or a scrape URL, so it
+// goes on the page through textContent, title and href only, never as markup. label_kind,
+// label_text and the url_ parts come from load_run_history.
+function runLabelCell(run) {
+    const label = run.label_text || "";
+
+    if (run.label_kind === "url") {
+        const fragment = document.createDocumentFragment();
+        const link = document.createElement("a");
+        if (label.startsWith("https://")) {
+            link.href = label;
+        }
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.className = "text-decoration-none text-reset";
+        link.title = label;
+        link.textContent = run.url_source;
+
+        const typeIcon = document.createElement("i");
+        typeIcon.className = `bi bi-${run.url_type_icon}`;
+        typeIcon.title = run.url_type_label;
+        link.append(" ", typeIcon, " ");
+
+        const id = document.createElement("span");
+        id.className = "input-monospace";
+        id.style.fontSize = "0.8rem";
+        id.textContent = run.url_id;
+        link.appendChild(id);
+
+        fragment.append(link, " ", runDeleteIcon(run));
+        return fragment;
+    }
+
+    if (run.label_kind === "url_error") {
+        const error = document.createElement("i");
+        error.className = "bi bi-x-octagon text-danger";
+        error.title = label;
+        error.textContent = "\u00a0Error parsing URL";
+        return error;
+    }
+
+    const span = document.createElement("span");
+    span.className = "text-nowrap";
+
+    if (run.label_kind === "bulk_import") {
+        const link = document.createElement("a");
+        link.href = "#";
+        link.className = "text-decoration-none text-reset";
+        link.title = label;
+        link.textContent = "Bulk Import";
+        link.addEventListener("click", (event) => {
+            event.preventDefault();
+            openBulkImportFile(label);
+        });
+        span.append(link, " ", runDeleteIcon(run));
+        return span;
+    }
+
+    // A Kometa run, or any other label, shows as plain text
+    if (run.label_kind) {
+        span.textContent = label;
+        span.append(" ", runDeleteIcon(run));
+    }
+    return span;
+}
+
+// The outcome cell of a run history row, which opens the log for the run.
+function runOutcomeCell(run, outcome) {
+    const icon = document.createElement("i");
+    icon.className = `bi bi-${outcome.icon} cursor-pointer inline-run-btn`;
+    icon.style.cursor = "pointer";
+    icon.title = outcome.text;
+    icon.addEventListener("click", () => showLogsforRun(run.log_file, run.label));
+    return icon;
+}
+
 function loadRunHistory() {
 
     const typeFilter = document.getElementById("run_history_type");
@@ -2170,18 +2257,13 @@ function loadRunHistory() {
             const triggerLabel = RUN_HISTORY_TRIGGER_LABELS[run.trigger] || "unknown";
             const typeIcon = RUN_HISTORY_TYPE_ICONS[run.run_type] || "question-circle";
             const typeLabel = RUN_HISTORY_TYPE_LABELS[run.run_type] || "unknown";
-            const logFileName = run.log_file
-            const escapeJsAttr = (str) => String(str ?? '')
-                .replace(/\\/g, '\\\\')
-                .replace(/'/g, "\\'")
-                .replace(/"/g, '&quot;');
 
             const cells = [
                 `<span title="${run.started_at}">${formatDateTime(run.started_at)}</span>`, // Started time
                 `<i class="bi bi-${typeIcon}" title="${typeLabel}"></i>`, // Type
-                run.html_label, // Label
+                runLabelCell(run), // Label
                 `<i class="bi bi-${triggerIcon}" title="${triggerLabel}"></i>`, // Trigger
-                `<i class="bi bi-${outcome.icon} cursor-pointer inline-run-btn" style="cursor: pointer;" title="${outcome.text}" onclick="showLogsforRun('${escapeJsAttr(logFileName)}', '${escapeJsAttr(run.label)}')"></i>`, // Outcome
+                runOutcomeCell(run, outcome), // Outcome
                 `<span class="text-monospace">${run.assets_processed}</span>`, // Processed assets
                 `<span class="text-monospace">${run.success_count}</span>`, // Updated assets
                 `<span class="text-monospace">${run.cached_count}</span>`, // Cached assets
@@ -2194,7 +2276,11 @@ function loadRunHistory() {
             const centeredIndexes = [1, 3, 4, 5, 6, 7, 8, 9, 10];
             cells.forEach((value, index) => {
                 const cell = document.createElement("td");
-                cell.innerHTML = value;
+                if (value instanceof Node) {
+                    cell.appendChild(value);
+                } else {
+                    cell.innerHTML = value;
+                }
                 if (index === 4) { cell.className = `text-${outcome.iconColor}`; }
                 if (centeredIndexes.includes(index)) {
                     cell.classList.add("text-center");

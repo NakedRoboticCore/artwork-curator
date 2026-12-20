@@ -132,7 +132,7 @@ def update_log(instance: Instance, update_text: str, broadcast: bool = False) ->
             with print_lock:
                 print(f"[{timestamp}] Error in update_log: {e}")
 
-def notify_web(instance: Instance, event, data_to_include = None, silent=False):
+def notify_web(instance: Instance, event, data_to_include = None, silent=False, to=None):
 
     if instance.mode == "web":
         instance_data = {
@@ -143,7 +143,7 @@ def notify_web(instance: Instance, event, data_to_include = None, silent=False):
         payload = data_to_include or {}
         merged_arguments = payload | instance_data
         debug_me(f"{ANSI_BOLD}{BOOTSTRAP_COLORS.get('secondary').get('ansi')}[{event}]{ANSI_RESET} {merged_arguments if not silent else instance_data}")
-        globals.web_socket.emit(event, merged_arguments)
+        globals.web_socket.emit(event, merged_arguments, to=to)
 
 def send_notification(instance: Instance, message: str, event: str = None) -> None:
 

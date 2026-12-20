@@ -10,12 +10,14 @@ The routes are organized into:
 - Helper functions for file uploads and processing
 """
 
-import os, logging, flask.cli, sys, re, base64, hmac, shutil, tempfile, zipfile, subprocess, threading, uuid, requests, html
+import os, logging, flask.cli, sys, re, base64, hmac, secrets, shutil, tempfile, zipfile, subprocess, threading, uuid, requests
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 from packaging import version
 from plexapi.server import PlexServer
 from flask import render_template, send_from_directory, request, redirect, url_for, session, jsonify
+from flask_socketio import SocketIO
 from requests_oauthlib import OAuth2Session
 from functools import wraps
 from core import globals
@@ -73,6 +75,62 @@ def get_oidc_redirect_uri(config):
         return f"{base_url}/login/oidc/callback"
     
     return url_for("oidc_callback", _external=True)
+
+def configure_session(web_app):
+    """Session settings for the login. SameSite=Lax keeps the cookie off a request another site
+       starts, the Socket.IO handshake included, while still sending it on the top level redirect
+       back from an OIDC provider, which Strict would drop."""
+    web_app.config['SECRET_KEY'] = secrets.token_hex(32)
+    web_app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=7)
+    web_app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+
+def socket_origin_allowed(origin, environ):
+    """Whether a page at this Origin may open the socket.
+
+       The same origin check engineio makes by default, the scheme and host the request came in
+       on, or the ones a reverse proxy forwarded, plus the origin of external_url when it is set.
+       external_url is read on every handshake so a change saved in settings applies at once."""
+    if not origin:
+        return False
+    allowed = set()
+    if 'HTTP_HOST' in environ:
+        scheme = environ['wsgi.url_scheme']
+        host = environ['HTTP_HOST']
+        allowed.add(f"{scheme}://{host}")
+        forwarded_scheme = environ.get('HTTP_X_FORWARDED_PROTO', scheme).split(',')[0].strip()
+        forwarded_host = environ.get('HTTP_X_FORWARDED_HOST', host).split(',')[0].strip()
+        allowed.add(f"{forwarded_scheme}://{forwarded_host}")
+    config = globals.config if hasattr(globals, 'config') and globals.config else None
+    if config and config.external_url:
+        external_origin = origin_of_external_url(config.external_url)
+        if external_origin:
+            allowed.add(external_origin)
+    return origin.lower() in {entry.lower() for entry in allowed}
+
+def origin_of_external_url(external_url):
+    """The Origin a browser sends for a page under external_url, or None if it cannot be parsed.
+
+       save_config does not validate external_url, and the settings page that would fix a bad
+       value runs over the socket, so a parse error must skip the entry rather than fail the check.
+       A browser leaves the default port out of the Origin, so :443 on https and :80 on http go.
+       A hand edited config can hold a number or a list there, which urlsplit raises on too."""
+    if not isinstance(external_url, str):
+        return None
+    try:
+        external = urlsplit(external_url)
+    except ValueError:
+        return None
+    scheme = external.scheme.lower()
+    host = external.netloc.rpartition('@')[2]
+    default_port = {'https': ':443', 'http': ':80'}.get(scheme)
+    if default_port and host.endswith(default_port):
+        host = host[:-len(default_port)]
+    return f"{scheme}://{host}"
+
+def create_web_socket(web_app):
+    """Build the Socket.IO server the web UI runs over. Every UI action and the whole config go
+       over it, so only the app's own pages may connect, not any page the operator has open."""
+    return SocketIO(web_app, cors_allowed_origins=socket_origin_allowed, async_mode="threading")
 
 def setup_routes(web_app, config: Config):
     """
@@ -570,7 +628,8 @@ def setup_socket_handlers(
         config.load()
         update_scheduled_jobs()
         update_log(instance, "🔄 Configuration loaded")
-        notify_web(instance, "load_config", {"config": vars(config)})
+        # The config holds the Plex token and every secret, so it goes to the asking socket alone
+        notify_web(instance, "load_config", {"config": vars(config)}, to=request.sid)
 
     @globals.web_socket.on("load_bulk_filelist")
     def load_bulk_filelist(data):
@@ -688,13 +747,6 @@ def setup_socket_handlers(
 
     @globals.web_socket.on("load_run_history")
     def load_run_history(data):
-
-        def escape_js_attr(value) -> str:
-            """Escape a string for safe interpolation inside a single-quoted JS literal within a double-quoted HTML attribute."""
-            s = str(value or "")
-            s = s.replace("\\", "\\\\").replace("'", "\\'")
-            return html.escape(s, quote=True)
-
         """Load recent run history, optionally narrowed to one run type."""
         instance = Instance(data.get("instance_id"), "web", broadcast=True)
         run_type = data.get("run_type") or None
@@ -705,39 +757,32 @@ def setup_socket_handlers(
         for run in all_runs:
             if not run_type or run_type and run.get("run_type") == run_type:
                 runs.append(run)
+                # The label is a bulk file name or a scrape URL, so it goes out as data and the
+                # page writes it as text. label_kind says which kind of cell to build, label_text
+                # is what the cell shows, and a URL the handler can read gains its parts as
+                # plain strings.
                 label = run.get("label", "").replace("mediux.pro", "mediux.io")
-                timestamp = run.get("started_at", "")
-                onclick = f"""onclick="deleteRun('{timestamp}', '{escape_js_attr(label)}')" """
+                run["label_text"] = label
                 if label and "https" in label:
                     clean_url = label.replace("https://", "").strip()
                     parts = [p for p in clean_url.split("/") if p]
                     if len(parts) >= 3:
                         domain, asset_type, id = parts[0], parts[1], parts[2]
-                        source = URL_SOURCE_MAP.get(domain, "Unknown")
                         type = URL_TYPE_MAP.get(asset_type, { "icon": "question-circle", "label": "Unknown URL type" })
-                        run["html_label"] = (
-                            f"<a href='{label}' target='_blank' rel='noopener noreferrer' "
-                            f"class='text-decoration-none text-reset' title='{label}'>{source} "
-                            f"<i class='bi bi-{type.get('icon', 'question-circle')}' title='{type.get('label', 'Unknown URL type')}'></i> "
-                            f"<span class='input-monospace' style='font-size: 0.8rem;'>{id}</span></a> "
-                            f"<i class='bi bi-trash3 inline-run-btn text-danger cursor-pointer' style='cursor: pointer; font-size: 0.8rem;' title='Delete run' {onclick}></i>"
-                        )
+                        run["label_kind"] = "url"
+                        run["url_source"] = URL_SOURCE_MAP.get(domain, "Unknown")
+                        run["url_type_icon"] = type.get("icon", "question-circle")
+                        run["url_type_label"] = type.get("label", "Unknown URL type")
+                        run["url_id"] = id
                     else:
-                        run["html_label"] = f"<i class='bi bi-x-octagon text-danger' title='{label}'>&nbsp;Error parsing URL</i>"
+                        run["label_kind"] = "url_error"
                 elif label and "kometa" in label:
-                    label = label.replace("_", " ").title()
-                    run["html_label"] = f"<span class='text-nowrap'>{label} <i class='bi bi-trash3 inline-run-btn text-danger cursor-pointer' style='cursor: pointer; font-size: 0.8rem;' title='Delete run' {onclick}></i></span>"
+                    run["label_kind"] = "kometa"
+                    run["label_text"] = label.replace("_", " ").title()
                 elif label and ".txt" in label:
-                    safe_label = html.escape(label, quote=True)
-                    open_onclick = f"onclick=\"openBulkImportFile('{escape_js_attr(label)}'); return false;\""
-                    run["html_label"] = (
-                        f"<span class='text-nowrap'>"
-                        f"<a href='#' class='text-decoration-none text-reset' title='{safe_label}' {open_onclick}>Bulk Import</a> "
-                        f"<i class='bi bi-trash3 inline-run-btn text-danger cursor-pointer' style='cursor: pointer; font-size: 0.8rem;' title='Delete run' {onclick}></i>"
-                        f"</span>"
-                    )
+                    run["label_kind"] = "bulk_import"
                 elif label:
-                    run["html_label"] = f"<span class='text-nowrap'>{label} <i class='bi bi-trash3 inline-run-btn text-danger cursor-pointer' style='cursor: pointer; font-size: 0.8rem;' title='Delete run' {onclick}></i></span>"
+                    run["label_kind"] = "text"
 
         notify_web(
             instance=instance,
@@ -1581,26 +1626,51 @@ def save_uploaded_file(
     temp_zip_folder = tempfile.mkdtemp()
     extract_dir = tempfile.mkdtemp()
     try:
-        # Move to a proper file location with correct filename for processing
-        temp_zip_path = os.path.join(temp_zip_folder, file_name)
+        # Move to a proper file location with correct filename for processing. The name is whatever
+        # the socket client sent, so it has to be a bare file name that lands directly in
+        # temp_zip_folder. A ../ or an absolute path would otherwise write the upload anywhere.
+        # A NUL byte is checked before realpath because the path functions raise on it rather than answering.
+        safe_name = os.path.basename(file_name or "")
+        if (not safe_name or safe_name != file_name or "\x00" in safe_name
+                or os.path.dirname(os.path.realpath(os.path.join(temp_zip_folder, safe_name))) != os.path.realpath(temp_zip_folder)):
+            reject_upload(instance, file_name, "the file name is not valid")
+            return
+        temp_zip_path = os.path.join(temp_zip_folder, safe_name)
 
-        shutil.move(temp_upload_path, temp_zip_path)
+        # A bare name can still fail here, for one the filesystem will not take such as a name too
+        # long for it. The client has to hear about it and the upload has to come off the count.
+        try:
+            shutil.move(temp_upload_path, temp_zip_path)
+        except OSError as e:
+            debug_me(f"Unable to move upload {file_name!r}: {e}")
+            reject_upload(instance, file_name, "the file could not be saved")
+            return
         debug_me(f"Moved {file_name} to temporary path: {temp_zip_folder}")
 
         debug_me(f"Saved ZIP file: {temp_zip_path}")
 
         update_log(instance, f"📦 {os.path.basename(temp_zip_path)} • Extracting ZIP file and parsing files...")
-        artwork_dict, skipped, zip_title, zip_author, zip_source = extract_and_list_zip(
-            instance,
-            zip_path=temp_zip_path,
-            extract_dir=extract_dir,
-            filename_pattern=filename_pattern,
-            filters=filters,
-            plex_title=plex_title,
-            plex_year=plex_year,
-            check_image_orientation_func=check_image_orientation_func,
-            sort_key_func=sort_key_func
-        )
+        try:
+            artwork_dict, skipped, zip_title, zip_author, zip_source = extract_and_list_zip(
+                instance,
+                zip_path=temp_zip_path,
+                extract_dir=extract_dir,
+                filename_pattern=filename_pattern,
+                filters=filters,
+                plex_title=plex_title,
+                plex_year=plex_year,
+                check_image_orientation_func=check_image_orientation_func,
+                sort_key_func=sort_key_func
+            )
+        except zipfile.BadZipFile:
+            reject_upload(instance, file_name, "the file is not a ZIP archive")
+            return
+        except Exception as e:
+            # Anything else in the archive that cannot be read, such as a source.txt that is not
+            # UTF-8, would otherwise raise out of the socket handler and leave the upload counted.
+            debug_me(f"Unable to unpack upload {file_name!r}: {e}")
+            reject_upload(instance, file_name, "the file could not be unpacked")
+            return
         if globals.cancel_scrape:
             notify_web(instance, "progress_bar", {"message": "Parsing canceled by user...", "percent": 100})#, "bar_type": bar_type, "bar_speed": bar_speed})
             globals.main_bar["active"] = False
@@ -1657,6 +1727,20 @@ def save_uploaded_file(
         shutil.rmtree(temp_zip_folder, ignore_errors=True)
         shutil.rmtree(extract_dir, ignore_errors=True)
         debug_me(f"Removed temporary directories {temp_zip_folder} and {extract_dir}")
+
+def reject_upload(instance: Instance, file_name: str, reason: str):
+    """Tell the client an upload was refused and stop counting it as running."""
+    debug_me(f"Rejected upload {file_name!r}: {reason}")
+    update_log(instance, f"❌ {file_name} • Upload rejected, {reason}")
+    update_status(instance, f"Upload rejected, {reason}", color=StatusColor.DANGER.value)
+    globals.scrapes_running -= 1
+    if globals.scrapes_running <= 0:
+        globals.scrapes_running = 0
+        globals.cancel_scrape = False
+        globals.scrape_type = "stopped"
+        globals.main_bar["active"] = False
+        notify_web(instance, "scrape_state", { "running": False, "type": "upload" })
+        notify_web(instance, "progress_bar", { "percent": 100, "message": f"{file_name} • Upload rejected, {reason}", "bar_speed": "fast" })
 
 def extract_and_list_zip(
     instance: Instance,
