@@ -11,13 +11,18 @@ Apprise URL row, which assigns its URL as a property for the same reason.
 
 This reads the shipped script rather than running it: there is no JavaScript test runner
 here, and adding one for five call sites would cost more than it is worth. What it cannot
-see is which element a value lands in, only that it lands in one by textContent. It covers
-the values named in the fix, not every sink in the file; `cell.innerHTML = value` in the
-run history table still takes server built markup, which is a separate change.
+see is which element a value lands in, only that it lands in one by textContent.
+
+The run history label and outcome cells are the exception. They are built with DOM calls
+rather than written as markup, and when node is installed the label cell builder runs
+under it against a stand-in document that refuses innerHTML.
 """
 
+import json
 import os
 import re
+import shutil
+import subprocess
 
 import pytest
 
@@ -118,3 +123,230 @@ def test_every_outside_value_is_written_with_textcontent(script, value):
     pattern = re.compile(r"\.textContent\s*=\s*[^;\n]*\b%s\b" % re.escape(value))
 
     assert pattern.search(script) is not None
+
+
+# loadRunHistory and the functions it builds the label and outcome cells with.
+RUN_HISTORY_FUNCTIONS = ["loadRunHistory", "runLabelCell", "runDeleteIcon", "runOutcomeCell"]
+RUN_HISTORY_CELL_BUILDERS = ["runLabelCell", "runDeleteIcon", "runOutcomeCell"]
+
+
+def _function_source(source, name):
+    """The source of a top level function, from its declaration to its closing brace."""
+    declaration = re.search(r"^function %s\(" % re.escape(name), source, re.MULTILINE)
+    assert declaration is not None, name
+    position = source.index("{", declaration.end())
+    depth = 0
+    for index in range(position, len(source)):
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+            if not depth:
+                return source[declaration.start():index + 1]
+    raise AssertionError(f"{name} never closes")
+
+
+def _template_literals(source):
+    """Every template literal in the source, without its backticks."""
+    return re.findall(r"`([^`]*)`", source)
+
+
+@pytest.fixture(scope="module")
+def run_history_source(script):
+    return "\n".join(_function_source(script, name) for name in RUN_HISTORY_FUNCTIONS)
+
+
+@pytest.mark.unit
+def test_the_run_history_table_takes_no_server_built_markup(script):
+    assert "html_label" not in script
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", RUN_HISTORY_CELL_BUILDERS)
+def test_the_run_history_cell_builders_write_no_markup(script, name):
+    source = _function_source(script, name)
+
+    assert re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write", source) is None
+
+
+@pytest.mark.unit
+def test_the_template_scanner_reaches_the_run_history_table(run_history_source):
+    """A scanner that found no templates would pass the check below without reading any."""
+    assert any("formatDateTime(run.started_at)" in template
+               for template in _template_literals(run_history_source))
+
+
+@pytest.mark.unit
+def test_no_template_literal_in_the_run_history_table_interpolates_the_label(run_history_source):
+    """The label went into an inline onclick argument, where an apostrophe ended the string."""
+    offenders = [
+        interpolation
+        for template in _template_literals(run_history_source)
+        for interpolation in _interpolations(template)
+        if re.search(r"\blabel(_text)?\b", interpolation)
+    ]
+
+    assert offenders == []
+
+
+@pytest.mark.unit
+def test_the_run_history_table_attaches_no_inline_handlers(run_history_source):
+    assert "onclick" not in run_history_source
+
+
+@pytest.mark.unit
+def test_the_run_history_controls_are_attached_with_addeventlistener(run_history_source):
+    assert re.search(r'addEventListener\("click", \(\) => deleteRun\(run\.started_at, run\.label_text\)\)',
+                     run_history_source)
+    assert re.search(r'addEventListener\("click", \(\) => showLogsforRun\(run\.log_file, run\.label\)\)',
+                     run_history_source)
+    assert re.search(r"openBulkImportFile\(label\);", run_history_source)
+
+
+@pytest.mark.unit
+def test_a_run_label_is_a_link_only_when_it_starts_with_https(run_history_source):
+    """A label that merely contains https, a javascript: one say, never becomes an href."""
+    assignments = re.findall(r"\.href\s*=\s*label;", run_history_source)
+    guarded = re.findall(r'if \(label\.startsWith\("https://"\)\) \{\s*\w+\.href\s*=\s*label;',
+                         run_history_source)
+
+    assert len(assignments) == 1
+    assert len(guarded) == 1
+
+
+@pytest.mark.unit
+def test_the_run_label_is_written_as_text(run_history_source):
+    assert re.search(r"\.textContent\s*=\s*label;", run_history_source)
+    assert re.search(r"\.title\s*=\s*label;", run_history_source)
+
+
+# A stand-in for the parts of the DOM the label cell builder uses. Setting innerHTML, outerHTML
+# or calling insertAdjacentHTML throws, so a builder that wrote markup fails the run. The cell
+# comes back as a JSON tree of tags, titles, hrefs and text, along with every call the cell's
+# click handlers make.
+FAKE_DOCUMENT = """
+const calls = [];
+const deleteRun = (...args) => calls.push(["deleteRun", ...args]);
+const openBulkImportFile = (...args) => calls.push(["openBulkImportFile", ...args]);
+const showLogsforRun = (...args) => calls.push(["showLogsforRun", ...args]);
+
+class FakeElement {
+    constructor(tag) {
+        this.tag = tag;
+        this.children = [];
+        this.style = {};
+        this.listeners = {};
+    }
+    set innerHTML(value) { throw new Error(`innerHTML set on ${this.tag}`); }
+    set outerHTML(value) { throw new Error(`outerHTML set on ${this.tag}`); }
+    insertAdjacentHTML() { throw new Error(`insertAdjacentHTML on ${this.tag}`); }
+    set textContent(value) { this.children = [String(value)]; }
+    append(...nodes) { this.children.push(...nodes); }
+    appendChild(node) { this.children.push(node); return node; }
+    addEventListener(type, listener) { this.listeners[type] = listener; }
+}
+
+const document = {
+    createElement: (tag) => new FakeElement(tag),
+    createDocumentFragment: () => new FakeElement("#fragment"),
+};
+
+function serialise(node) {
+    if (typeof node === "string") {
+        return { text: node };
+    }
+    for (const listener of Object.values(node.listeners)) {
+        listener({ preventDefault() {} });
+    }
+    return {
+        tag: node.tag,
+        title: node.title,
+        href: node.href,
+        children: node.children.map(serialise),
+    };
+}
+"""
+
+MARKUP = "<img src=x onerror=alert(1)>"
+
+# A run as load_run_history sends it, for each kind of label cell, every one carrying markup.
+MARKUP_RUNS = {
+    "url": {"label": "https://mediux.pro/sets/" + MARKUP, "label_text": "https://mediux.io/sets/" + MARKUP,
+            "label_kind": "url", "url_source": "MediUX", "url_type_icon": "brush",
+            "url_type_label": "Set", "url_id": MARKUP},
+    "url_error": {"label": "https://" + MARKUP, "label_text": "https://" + MARKUP, "label_kind": "url_error"},
+    "kometa": {"label": "kometa_" + MARKUP, "label_text": "Kometa " + MARKUP, "label_kind": "kometa"},
+    "bulk_import": {"label": MARKUP + ".txt", "label_text": MARKUP + ".txt", "label_kind": "bulk_import"},
+    "text": {"label": MARKUP, "label_text": MARKUP, "label_kind": "text"},
+}
+
+
+def _walk(node):
+    yield node
+    for child in node.get("children", []):
+        yield from _walk(child)
+
+
+@pytest.fixture(scope="module")
+def built_label_cells(script):
+    if shutil.which("node") is None:
+        pytest.skip("needs node to run the shipped label cell builder")
+    program = FAKE_DOCUMENT + _function_source(script, "runDeleteIcon") + _function_source(script, "runLabelCell") + """
+const runs = JSON.parse(process.argv[1]);
+const cells = {};
+for (const [kind, run] of Object.entries(runs)) {
+    calls.length = 0;
+    run.started_at = "2026-12-21T00:00:00+00:00";
+    const cell = serialise(runLabelCell(run));
+    cells[kind] = { cell, calls: calls.slice() };
+}
+process.stdout.write(JSON.stringify(cells));
+"""
+    result = subprocess.run(["node", "-e", program, json.dumps(MARKUP_RUNS)],
+                            capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kind", list(MARKUP_RUNS))
+def test_a_markup_label_reaches_the_page_as_text_in_every_kind_of_label_cell(built_label_cells, kind):
+    """Each kind of label cell is built under node from a run whose label carries markup. The
+    builder never touches innerHTML, makes no element but a link, an icon and a span, and the
+    markup arrives whole as text, as a title, or as the value its controls hand on."""
+    built = built_label_cells[kind]
+    nodes = list(_walk(built["cell"]))
+
+    assert {node["tag"] for node in nodes if "tag" in node} <= {"#fragment", "a", "i", "span"}
+    shown = [node["text"] for node in nodes if "text" in node]
+    shown += [node["title"] for node in nodes if node.get("title")]
+    shown += [str(argument) for call in built["calls"] for argument in call[1:]]
+    assert any(MARKUP in value for value in shown)
+
+
+@pytest.mark.unit
+def test_each_kind_of_label_cell_shows_what_load_run_history_sent(built_label_cells):
+    def texts(kind):
+        return [node["text"] for node in _walk(built_label_cells[kind]["cell"]) if "text" in node]
+
+    def titles(kind):
+        return [node["title"] for node in _walk(built_label_cells[kind]["cell"]) if node.get("title")]
+
+    url_cell = built_label_cells["url"]["cell"]
+    link = next(node for node in _walk(url_cell) if node.get("tag") == "a")
+    assert link["href"] == MARKUP_RUNS["url"]["label_text"]
+    assert link["title"] == MARKUP_RUNS["url"]["label_text"]
+    assert "MediUX" in texts("url") and MARKUP in texts("url")
+
+    assert texts("url_error") == ["\u00a0Error parsing URL"]
+    assert titles("url_error") == [MARKUP_RUNS["url_error"]["label_text"]]
+
+    assert MARKUP_RUNS["kometa"]["label_text"] in texts("kometa")
+    assert MARKUP in texts("text")
+
+    assert "Bulk Import" in texts("bulk_import")
+    assert ["openBulkImportFile", MARKUP + ".txt"] in built_label_cells["bulk_import"]["calls"]
+
+    for kind in ("url", "kometa", "bulk_import", "text"):
+        assert ["deleteRun", "2026-12-21T00:00:00+00:00", MARKUP_RUNS[kind]["label_text"]] \
+            in built_label_cells[kind]["calls"]
+    assert built_label_cells["url_error"]["calls"] == []
