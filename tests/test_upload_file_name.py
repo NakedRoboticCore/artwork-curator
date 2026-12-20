@@ -214,3 +214,29 @@ def test_a_plain_name_is_unpacked_and_processed(upload):
     assert _left_behind(upload.temp_root) == []
     assert app_globals.scrapes_running == 0
     assert not _was_reported_as_an_error(upload.messages)
+
+
+@pytest.mark.unit
+def test_a_name_too_long_for_the_filesystem_is_reported_and_stops_the_upload(upload):
+    # A bare name passes the name check, but the move then fails because no filesystem takes a
+    # name this long. The failure has to reach the client and take the upload off the count.
+    upload("a" * 300 + ".zip", b"not a zip")
+
+    assert _left_behind(upload.temp_root) == []
+    assert app_globals.scrapes_running == 0
+    assert _was_reported_as_an_error(upload.messages)
+    assert upload.processed == []
+
+
+@pytest.mark.unit
+def test_a_zip_whose_source_txt_is_not_utf8_is_reported_and_stops_the_upload(upload):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zip_file:
+        zip_file.writestr("source.txt", b"Title: \xff\xfe\n")
+
+    upload("set.zip", archive.getvalue())
+
+    assert _left_behind(upload.temp_root) == []
+    assert app_globals.scrapes_running == 0
+    assert _was_reported_as_an_error(upload.messages)
+    assert upload.processed == []

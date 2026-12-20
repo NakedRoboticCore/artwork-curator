@@ -1608,7 +1608,7 @@ def save_uploaded_file(
         # Move to a proper file location with correct filename for processing. The name is whatever
         # the socket client sent, so it has to be a bare file name that lands directly in
         # temp_zip_folder. A ../ or an absolute path would otherwise write the upload anywhere.
-        # A NUL byte is checked first because the path functions raise on it rather than answering.
+        # A NUL byte is checked before realpath because the path functions raise on it rather than answering.
         safe_name = os.path.basename(file_name or "")
         if (not safe_name or safe_name != file_name or "\x00" in safe_name
                 or os.path.dirname(os.path.realpath(os.path.join(temp_zip_folder, safe_name))) != os.path.realpath(temp_zip_folder)):
@@ -1616,7 +1616,14 @@ def save_uploaded_file(
             return
         temp_zip_path = os.path.join(temp_zip_folder, safe_name)
 
-        shutil.move(temp_upload_path, temp_zip_path)
+        # A bare name can still fail here, for one the filesystem will not take such as a name too
+        # long for it. The client has to hear about it and the upload has to come off the count.
+        try:
+            shutil.move(temp_upload_path, temp_zip_path)
+        except OSError as e:
+            debug_me(f"Unable to move upload {file_name!r}: {e}")
+            reject_upload(instance, file_name, "the file could not be saved")
+            return
         debug_me(f"Moved {file_name} to temporary path: {temp_zip_folder}")
 
         debug_me(f"Saved ZIP file: {temp_zip_path}")
@@ -1636,6 +1643,12 @@ def save_uploaded_file(
             )
         except zipfile.BadZipFile:
             reject_upload(instance, file_name, "the file is not a ZIP archive")
+            return
+        except Exception as e:
+            # Anything else in the archive that cannot be read, such as a source.txt that is not
+            # UTF-8, would otherwise raise out of the socket handler and leave the upload counted.
+            debug_me(f"Unable to unpack upload {file_name!r}: {e}")
+            reject_upload(instance, file_name, "the file could not be unpacked")
             return
         if globals.cancel_scrape:
             notify_web(instance, "progress_bar", {"message": "Parsing canceled by user...", "percent": 100})#, "bar_type": bar_type, "bar_speed": bar_speed})
