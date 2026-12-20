@@ -968,7 +968,7 @@ function updateStatus(message, color = "info", sticky = false, spinner = false, 
     }
     
     // Update the message and color
-    messageEl.innerHTML = message;
+    messageEl.textContent = message;
 
     // If the passed color is not valid, default to 'info'
     const bootstrapColors = ['primary', 'secondary', 'success', 'danger', 'warning', 'info', 'light', 'dark'];
@@ -1056,7 +1056,7 @@ function updateLog(message, color = null) {
     // until the browser runs out of memory.
     const entry = document.createElement("div");
     entry.className = "log_message";
-    entry.innerHTML = message;
+    entry.textContent = message;
     statusElement.prepend(entry);
 
     const MAX_LOG_LINES = 500;
@@ -2409,12 +2409,24 @@ function clearHistory() {
                 if (data.remaining_logs.length > 0) {
                     modalMessage.innerHTML += `<br>The following log files could not be deleted:<br>`;
                     modalDialog.classList.add("modal-lg");
-                    let logTable = '<table class="table"><thead><tr><th class="fw-bold">Log File</th><th class="fw-bold">Reason</th></tr></thead><tbody>';
+                    const logTable = document.createElement("table");
+                    logTable.className = "table";
+                    logTable.innerHTML = '<thead><tr><th class="fw-bold">Log File</th><th class="fw-bold">Reason</th></tr></thead>';
+                    const logRows = document.createElement("tbody");
+                    // A log file name carries the run label, so a bulk file name with a tag in it reaches here.
                     data.remaining_logs.forEach(log => {
-                        logTable += `<tr><td class="text-monospace" style="font-size: 0.95rem;">${log.file_name}</td><td>${log.reason}</td></tr>`;
+                        const row = document.createElement("tr");
+                        const fileCell = document.createElement("td");
+                        fileCell.className = "text-monospace";
+                        fileCell.style.fontSize = "0.95rem";
+                        fileCell.textContent = log.file_name;
+                        const reasonCell = document.createElement("td");
+                        reasonCell.textContent = log.reason;
+                        row.append(fileCell, reasonCell);
+                        logRows.appendChild(row);
                     });
-                    logTable += '</tbody>';
-                    modalMessage.innerHTML += logTable;
+                    logTable.appendChild(logRows);
+                    modalMessage.appendChild(logTable);
                 }                
             }
         });
@@ -3279,7 +3291,9 @@ socket.on("upload_complete", function (data) {
     let editingScheduleLastRun = null;
     let editingScheduleLastRunStatus = null;
 
+    // The time and the interval are stored as typed, so each goes on the page as text.
     function describeSchedule(s) {
+        const description = document.createDocumentFragment();
         let text = "";
         if (s.time) {
             text = `Daily at ${s.time}`;
@@ -3287,13 +3301,17 @@ socket.on("upload_complete", function (data) {
             const unit = s.interval_value === 1 ? s.interval_unit.replace(/s$/, "") : s.interval_unit;
             text = `Every ${s.interval_value} ${unit}`;
         }
+        description.append(text);
 
         if (s.next_run) {
             let status_badge = ""
             const formattedNextRun = formatDateTime(s.next_run);
             const formattedLastRun = formatDateTime(s.last_run)
             if (formattedNextRun){
-                text = `${text} <span class="badge text-body-secondary bg-body-tertiary border ms-2 fw-normal fs-7">${formattedNextRun}</span>`;
+                const nextRunBadge = document.createElement("span");
+                nextRunBadge.className = "badge text-body-secondary bg-body-tertiary border ms-2 fw-normal fs-7";
+                nextRunBadge.textContent = formattedNextRun;
+                description.append(" ", nextRunBadge);
             }
             if (s.last_run_status) {
                 const outcome = RUN_HISTORY_OUTCOME_LABELS[s.last_run_status]
@@ -3304,11 +3322,13 @@ socket.on("upload_complete", function (data) {
                     ? "bi bi-question-circle-fill"
                     : `bi bi-${outcome?.icon || "bi bi-question-circle-fill"}`;
                 const titleText = outcome ? `${outcome.text} (${formattedLastRun})` : "Never run";
-                const status_badge = `<i class="text-${colorClass} ${iconClass} ms-2 align-middle" title="${titleText}"></i>`;
-                text = `${text}${status_badge}`
+                const status_badge = document.createElement("i");
+                status_badge.className = `text-${colorClass} ${iconClass} ms-2 align-middle`;
+                status_badge.title = titleText;
+                description.append(status_badge);
             }
         }
-        return text;
+        return description;
     }
 
     function getSchedulesForFile(fileName) {
@@ -3566,7 +3586,7 @@ socket.on("upload_complete", function (data) {
             if (isLast) item.classList.add("mb-2", "rounded-bottom");
 
             const label = document.createElement("span");
-            label.innerHTML = describeSchedule(s);
+            label.appendChild(describeSchedule(s));
             label.setAttribute("role", "button");
             label.addEventListener("click", () => {
                 if (s.id != editingScheduleId) {

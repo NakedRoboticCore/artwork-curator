@@ -10,20 +10,25 @@ which puts it on the page as text whatever it contains. It is the same reasoning
 Apprise URL row, which assigns its URL as a property for the same reason.
 
 This reads the shipped script rather than running it: there is no JavaScript test runner
-here, and adding one for five call sites would cost more than it is worth. What it cannot
-see is which element a value lands in, only that it lands in one by textContent.
+here, and adding one for five call sites would cost more than it is worth. Mostly it cannot
+see which element a value lands in, only that it lands in one by textContent. The clear
+history table and the schedule list build their elements one by one, so a missing append
+drops a value from the page, and there it follows each element up its append calls.
 
 The run history label and outcome cells are the exception. They are built with DOM calls
 rather than written as markup, and when node is installed the label cell builder runs
 under it against a stand-in document that refuses innerHTML.
 
-One sink is still open. updateStatus writes its message with innerHTML, and server status
-messages carry file names and run labels into it. So do messages the page raises itself:
-showLogsforRun puts the run label into one when a run has no log file or its log cannot be
-read, and openBulkImportFile puts the file name into one when the file is missing. Writing
-the status bar as text is a separate change.
+The status bar and the session log write their message with textContent. Server status
+messages and log lines carry file names, run labels and exception text, and the page raises
+two of its own: showLogsforRun puts the run label into one when a run has no log file or its
+log cannot be read, and openBulkImportFile puts the file name into one when the file is
+missing. None of them carries markup, and the last tests check that none in the Python
+sources gains a tag, which the page would show as angle brackets. When node is installed,
+updateStatus runs under it with both callers and a label that carries markup.
 """
 
+import ast
 import json
 import os
 import re
@@ -370,3 +375,325 @@ def test_a_url_the_server_could_not_read_still_shows_the_parse_error(script):
     assert "Error parsing URL" in branch.group(1)
     assert re.search(r"\.title\s*=\s*label;", branch.group(1))
     assert "innerHTML" not in branch.group(1)
+
+
+@pytest.mark.unit
+def test_the_status_bar_writes_its_message_as_text(script):
+    """Server status messages carry file names, run labels and exception text, so the
+    status bar has to put them on the page as text whatever they contain."""
+    update_status = _function_source(script, "updateStatus")
+
+    assert re.search(r"innerHTML|outerHTML|insertAdjacentHTML", update_status) is None
+    assert re.search(r"\bmessageEl\.textContent\s*=\s*message;", update_status)
+
+
+@pytest.mark.unit
+def test_the_session_log_writes_each_line_as_text(script):
+    """Server log lines carry the same file names and exception text, plus the username at
+    each sign in."""
+    update_log = _function_source(script, "updateLog")
+
+    assert re.search(r"innerHTML|outerHTML|insertAdjacentHTML", update_log) is None
+    assert re.search(r"\bentry\.textContent\s*=\s*message;", update_log)
+
+
+STATUS_BAR_PAGE = """
+class FakeClassList {
+    constructor() { this.names = new Set(); }
+    add(name) { this.names.add(name); }
+    remove(name) { this.names.delete(name); }
+    forEach(callback) { [...this.names].forEach(callback); }
+}
+
+class FakeElement {
+    constructor(id) {
+        this.id = id;
+        this.children = [];
+        this.style = {};
+        this.classList = new FakeClassList();
+    }
+    set innerHTML(value) { throw new Error(`innerHTML set on ${this.id}`); }
+    set outerHTML(value) { throw new Error(`outerHTML set on ${this.id}`); }
+    insertAdjacentHTML() { throw new Error(`insertAdjacentHTML on ${this.id}`); }
+    set textContent(value) { this.children = [String(value)]; }
+}
+
+const elements = {};
+const document = {
+    getElementById: (id) => (elements[id] = elements[id] || new FakeElement(id)),
+};
+const setTimeout = () => 0;
+const clearTimeout = () => {};
+const console = { warn() {} };
+const validResponse = () => true;
+const instanceId = "instance";
+const bulkFileSwitcher = { options: [] };
+let statusTimeout;
+let logFileError;
+const socket = {
+    emit() {},
+    once(event, handler) { handler({ success: false, error: logFileError }); },
+};
+"""
+
+
+@pytest.fixture(scope="module")
+def status_bar_messages(script):
+    if shutil.which("node") is None:
+        pytest.skip("needs node to run the shipped status bar")
+    program = STATUS_BAR_PAGE + "\n".join(
+        _function_source(script, name) for name in ("updateStatus", "showLogsforRun", "openBulkImportFile")
+    ) + """
+const label = process.argv[1];
+const shown = {};
+const show = (caller, call) => {
+    call();
+    shown[caller] = document.getElementById("status_message").children;
+};
+show("no log file", () => showLogsforRun(undefined, label));
+logFileError = label;
+show("unreadable log file", () => showLogsforRun("run.log", label));
+show("missing bulk file", () => openBulkImportFile(label + ".txt"));
+process.stdout.write(JSON.stringify(shown));
+"""
+    result = subprocess.run(["node", "-e", program, MARKUP],
+                            capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("caller, expected", [
+    ("no log file", "No associated log file for " + MARKUP),
+    ("unreadable log file", "Unable to load log file for " + MARKUP + " (" + MARKUP + ")"),
+    ("missing bulk file", "Bulk import file '" + MARKUP + ".txt' not found"),
+])
+def test_a_markup_label_reaches_the_status_bar_as_text(status_bar_messages, caller, expected):
+    """showLogsforRun and openBulkImportFile run under node with updateStatus, against a
+    stand-in document that refuses innerHTML. Each puts a label carrying markup into the
+    status bar, and the label arrives whole as the message text."""
+    assert status_bar_messages[caller] == [expected]
+
+TAG = re.compile(r"<[A-Za-z/]")
+
+# Each server function whose text the page writes with textContent, and the keyword that
+# names its text argument. The text is always the second positional argument.
+TEXT_SINKS = [("update_status", "message"), ("update_log", "update_text")]
+
+
+def _text_literals(source, function, keyword):
+    """Each string literal in the text argument of every call to function, the fixed parts
+    of an f-string and each operand of a concatenation included."""
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", None)
+        if name != function:
+            continue
+        text = next((item.value for item in node.keywords if item.arg == keyword), None)
+        if text is None and len(node.args) > 1:
+            text = node.args[1]
+        if text is None:
+            continue
+        for literal in ast.walk(text):
+            if isinstance(literal, ast.Constant) and isinstance(literal.value, str):
+                yield literal.value
+
+
+def _markup(source, function, keyword):
+    return [literal for literal in _text_literals(source, function, keyword) if TAG.search(literal)]
+
+
+@pytest.mark.unit
+def test_the_text_scanner_finds_markup_in_every_form_of_message():
+    """A scanner that missed one of these forms would pass the source check below."""
+    source = '''
+update_status(instance, "<b>Saved</b>")
+update_status(instance, message=f"Renamed to <i>{new_name}</i>", color="success")
+notifications.update_status(instance, "Deleted " + file_name + "</span>")
+update_status(instance, "Plain text with 1 < 2")
+update_log(instance, "<b>a log line</b>")
+update_log(instance, update_text=f"<i>{file_name}</i> by keyword")
+'''
+
+    assert _markup(source, "update_status", "message") == ["<b>Saved</b>", "Renamed to <i>", "</i>", "</span>"]
+    assert _markup(source, "update_log", "update_text") == ["<b>a log line</b>", "<i>", "</i> by keyword"]
+
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _python_sources():
+    """Every Python file of the app, leaving out the tests, hidden directories and any
+    virtualenv inside the checkout."""
+    for directory, subdirectories, files in os.walk(ROOT):
+        subdirectories[:] = [
+            name for name in subdirectories
+            if not name.startswith(".") and name not in ("tests", "__pycache__")
+            and not os.path.exists(os.path.join(directory, name, "pyvenv.cfg"))
+        ]
+        for name in files:
+            if name.endswith(".py"):
+                path = os.path.join(directory, name)
+                with open(path, encoding="utf-8") as handle:
+                    yield os.path.relpath(path, ROOT), handle.read()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("function, keyword, path, literal", [
+    ("update_status", "message", "artwork_curator.py", "Renamed to "),
+    ("update_status", "message", "web_routes.py", "Upload rejected, "),
+    ("update_log", "update_text", "artwork_curator.py", "' to '"),
+    ("update_log", "update_text", "web_routes.py", "\N{NO ENTRY} Webhook request rejected (missing or invalid token)"),
+])
+def test_the_text_scanner_reaches_the_app_sources(function, keyword, path, literal):
+    """A walk that found no calls would pass the check below without reading any."""
+    sources = dict(_python_sources())
+
+    assert literal in list(_text_literals(sources[path], function, keyword))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("function, keyword", TEXT_SINKS)
+def test_no_server_text_in_the_python_sources_carries_markup(function, keyword):
+    """The status bar and the session log write their text as text, so a tag in one would
+    show on the page as angle brackets rather than as formatting."""
+    offenders = {
+        path: markup
+        for path, source in _python_sources()
+        if (markup := _markup(source, function, keyword))
+    }
+
+    assert offenders == {}
+
+
+def _remaining_log_references(source):
+    """The name bound by the loop over data.remaining_logs, and each line that reads one of
+    its two fields."""
+    loop = re.search(r"data\.remaining_logs\.forEach\(\(?(\w+)", source)
+    assert loop is not None, "no loop over data.remaining_logs"
+    name = loop.group(1)
+    field = re.compile(r"\b%s\.(file_name|reason)\b" % re.escape(name))
+    return name, [line.strip() for line in source.splitlines() if field.search(line)]
+
+
+@pytest.mark.unit
+def test_the_clear_history_summary_reads_both_fields_of_each_remaining_log(script):
+    """A scanner that found neither field would pass the check below without reading any."""
+    name, lines = _remaining_log_references(_function_source(script, "clearHistory"))
+
+    assert any(f"{name}.file_name" in line for line in lines)
+    assert any(f"{name}.reason" in line for line in lines)
+
+
+@pytest.mark.unit
+def test_the_clear_history_summary_writes_each_remaining_log_as_text(script):
+    """A log file name comes from the run label, so a bulk file name with a tag in it gives a
+    log file name with the tag in it. The table of log files the history could not delete
+    puts each name and its reason in a cell with textContent, never through innerHTML."""
+    clear_history = _function_source(script, "clearHistory")
+    name, lines = _remaining_log_references(clear_history)
+    as_text = re.compile(r"^\w+\.textContent\s*=\s*%s\.(file_name|reason);$" % re.escape(name))
+
+    assert [line for line in lines if not as_text.match(line)] == []
+    assert re.search(r"insertAdjacentHTML|outerHTML", clear_history) is None
+
+
+def _nested_function_source(source, name):
+    """The source of a function declared inside another, from its declaration to its
+    closing brace."""
+    declaration = re.search(r"^[ \t]+function %s\(" % re.escape(name), source, re.MULTILINE)
+    assert declaration is not None, name
+    return _function_source(source[declaration.start():].lstrip(" \t"), name)
+
+
+@pytest.mark.unit
+def test_the_schedule_description_reads_the_schedule_fields(script):
+    """A scanner that found another function would pass the checks below without reading
+    the schedule fields."""
+    describe = _nested_function_source(script, "describeSchedule")
+
+    assert "s.time" in describe
+    assert "s.interval_value" in describe
+
+
+@pytest.mark.unit
+def test_the_schedule_description_builds_no_markup(script):
+    """The daily time and the interval reach the server as typed and are stored as they
+    are, so the schedule list puts them on the page as text, never through innerHTML."""
+    describe = _nested_function_source(script, "describeSchedule")
+
+    assert TAG.search(describe) is None
+    assert re.search(r"innerHTML|outerHTML|insertAdjacentHTML", describe) is None
+    assert re.search(r"innerHTML\s*=\s*describeSchedule", script) is None
+
+
+def _parents(source):
+    """Each element passed to an append or appendChild call, and the element it went into."""
+    parents = {}
+    for call in re.finditer(r"\b(\w+)\.append(?:Child)?\(([\w\s,\"]*)\)", source):
+        for child in call.group(2).split(","):
+            if re.fullmatch(r"\w+", child.strip()):
+                parents[child.strip()] = call.group(1)
+    return parents
+
+
+def _ancestors(source, name):
+    """The elements name went into, one append at a time, nearest first."""
+    parents, chain = _parents(source), []
+    while name in parents and parents[name] not in chain:
+        name = parents[name]
+        chain.append(name)
+    return chain
+
+
+def _assigned(source, property_pattern):
+    """Each element name that property_pattern, a regex for a property assignment, follows."""
+    return re.findall(r"\b(\w+)%s" % property_pattern, source)
+
+
+@pytest.mark.unit
+def test_each_remaining_log_reaches_the_modal_in_a_table_cell(script):
+    """A cell written with textContent but never appended leaves the summary without the
+    log files the history could not delete, and every check above still passes."""
+    clear_history = _function_source(script, "clearHistory")
+    name, _ = _remaining_log_references(clear_history)
+    tags = dict(re.findall(r'\b(\w+)\s*=\s*document\.createElement\("(\w+)"\)', clear_history))
+    cells = _assigned(clear_history, r"\.textContent\s*=\s*%s\.(?:file_name|reason);" % re.escape(name))
+
+    assert len(cells) == 2
+    for cell in cells:
+        chain = _ancestors(clear_history, cell)
+        assert [tags.get(element) for element in [cell] + chain[:-1]] == ["td", "tr", "tbody", "table"]
+        assert chain[-1:] == ["modalMessage"]
+
+
+@pytest.mark.unit
+def test_the_remaining_log_table_heads_its_two_columns(script):
+    clear_history = _function_source(script, "clearHistory")
+    tables = re.findall(r'\b(\w+)\s*=\s*document\.createElement\("table"\)', clear_history)
+
+    assert len(tables) == 1
+    assert re.search(r"\b%s\.innerHTML\s*=\s*'<thead>[^']*>Log File<[^']*>Reason<[^']*</thead>';" % tables[0],
+                     clear_history)
+
+
+@pytest.mark.unit
+def test_each_part_of_the_schedule_description_reaches_the_schedule_list(script):
+    """describeSchedule hands back a fragment, so a part never appended to it, or a fragment
+    never appended to the row's label, drops out of the list with every check above green."""
+    describe = _nested_function_source(script, "describeSchedule")
+    fragments = re.findall(r"\b(\w+)\s*=\s*document\.createDocumentFragment\(\);", describe)
+    badges = _assigned(describe, r"\.textContent\s*=\s*formattedNextRun;")
+    icons = _assigned(describe, r"\.className\s*=\s*`[^`]*\$\{iconClass\}[^`]*`;")
+
+    assert len(fragments) == 1 and len(badges) == 1 and len(icons) == 1
+    assert _assigned(describe, r"\.title\s*=\s*titleText;") == icons
+    for part in ["text", badges[0], icons[0]]:
+        assert _ancestors(describe, part) == fragments, part
+    assert re.search(r"\breturn %s;" % fragments[0], describe)
+
+    render = _nested_function_source(script, "renderScheduleList")
+    labels = _assigned(render, r"\.appendChild\(describeSchedule\(s\)\);")
+
+    assert len(labels) == 1
+    assert _ancestors(render, labels[0])[-1:] == ["scheduleListEl"]
