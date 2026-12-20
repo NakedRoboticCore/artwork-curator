@@ -17,13 +17,16 @@ The run history label and outcome cells are the exception. They are built with D
 rather than written as markup, and when node is installed the label cell builder runs
 under it against a stand-in document that refuses innerHTML.
 
-One sink is still open. updateStatus writes its message with innerHTML, and server status
-messages carry file names and run labels into it. So do messages the page raises itself:
-showLogsforRun puts the run label into one when a run has no log file or its log cannot be
-read, and openBulkImportFile puts the file name into one when the file is missing. Writing
-the status bar as text is a separate change.
+The status bar and the session log write their message with textContent. Server status
+messages and log lines carry file names, run labels and exception text, and the page raises
+two of its own: showLogsforRun puts the run label into one when a run has no log file or its
+log cannot be read, and openBulkImportFile puts the file name into one when the file is
+missing. None of them carries markup, and the last tests check that none in the Python
+sources gains a tag, which the page would show as angle brackets. When node is installed,
+updateStatus runs under it with both callers and a label that carries markup.
 """
 
+import ast
 import json
 import os
 import re
@@ -370,3 +373,192 @@ def test_a_url_the_server_could_not_read_still_shows_the_parse_error(script):
     assert "Error parsing URL" in branch.group(1)
     assert re.search(r"\.title\s*=\s*label;", branch.group(1))
     assert "innerHTML" not in branch.group(1)
+
+
+@pytest.mark.unit
+def test_the_status_bar_writes_its_message_as_text(script):
+    """Server status messages carry file names, run labels and exception text, so the
+    status bar has to put them on the page as text whatever they contain."""
+    update_status = _function_source(script, "updateStatus")
+
+    assert re.search(r"innerHTML|outerHTML|insertAdjacentHTML", update_status) is None
+    assert re.search(r"\bmessageEl\.textContent\s*=\s*message;", update_status)
+
+
+@pytest.mark.unit
+def test_the_session_log_writes_each_line_as_text(script):
+    """Server log lines carry the same file names and exception text, plus the username at
+    each sign in."""
+    update_log = _function_source(script, "updateLog")
+
+    assert re.search(r"innerHTML|outerHTML|insertAdjacentHTML", update_log) is None
+    assert re.search(r"\bentry\.textContent\s*=\s*message;", update_log)
+
+
+STATUS_BAR_PAGE = """
+class FakeClassList {
+    constructor() { this.names = new Set(); }
+    add(name) { this.names.add(name); }
+    remove(name) { this.names.delete(name); }
+    forEach(callback) { [...this.names].forEach(callback); }
+}
+
+class FakeElement {
+    constructor(id) {
+        this.id = id;
+        this.children = [];
+        this.style = {};
+        this.classList = new FakeClassList();
+    }
+    set innerHTML(value) { throw new Error(`innerHTML set on ${this.id}`); }
+    set outerHTML(value) { throw new Error(`outerHTML set on ${this.id}`); }
+    insertAdjacentHTML() { throw new Error(`insertAdjacentHTML on ${this.id}`); }
+    set textContent(value) { this.children = [String(value)]; }
+}
+
+const elements = {};
+const document = {
+    getElementById: (id) => (elements[id] = elements[id] || new FakeElement(id)),
+};
+const setTimeout = () => 0;
+const clearTimeout = () => {};
+const console = { warn() {} };
+const validResponse = () => true;
+const instanceId = "instance";
+const bulkFileSwitcher = { options: [] };
+let statusTimeout;
+let logFileError;
+const socket = {
+    emit() {},
+    once(event, handler) { handler({ success: false, error: logFileError }); },
+};
+"""
+
+
+@pytest.fixture(scope="module")
+def status_bar_messages(script):
+    if shutil.which("node") is None:
+        pytest.skip("needs node to run the shipped status bar")
+    program = STATUS_BAR_PAGE + "\n".join(
+        _function_source(script, name) for name in ("updateStatus", "showLogsforRun", "openBulkImportFile")
+    ) + """
+const label = process.argv[1];
+const shown = {};
+const show = (caller, call) => {
+    call();
+    shown[caller] = document.getElementById("status_message").children;
+};
+show("no log file", () => showLogsforRun(undefined, label));
+logFileError = label;
+show("unreadable log file", () => showLogsforRun("run.log", label));
+show("missing bulk file", () => openBulkImportFile(label + ".txt"));
+process.stdout.write(JSON.stringify(shown));
+"""
+    result = subprocess.run(["node", "-e", program, MARKUP],
+                            capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("caller, expected", [
+    ("no log file", "No associated log file for " + MARKUP),
+    ("unreadable log file", "Unable to load log file for " + MARKUP + " (" + MARKUP + ")"),
+    ("missing bulk file", "Bulk import file '" + MARKUP + ".txt' not found"),
+])
+def test_a_markup_label_reaches_the_status_bar_as_text(status_bar_messages, caller, expected):
+    """showLogsforRun and openBulkImportFile run under node with updateStatus, against a
+    stand-in document that refuses innerHTML. Each puts a label carrying markup into the
+    status bar, and the label arrives whole as the message text."""
+    assert status_bar_messages[caller] == [expected]
+
+TAG = re.compile(r"<[A-Za-z/]")
+
+# Each server function whose text the page writes with textContent, and the keyword that
+# names its text argument. The text is always the second positional argument.
+TEXT_SINKS = [("update_status", "message"), ("update_log", "update_text")]
+
+
+def _text_literals(source, function, keyword):
+    """Each string literal in the text argument of every call to function, the fixed parts
+    of an f-string and each operand of a concatenation included."""
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", None)
+        if name != function:
+            continue
+        text = next((item.value for item in node.keywords if item.arg == keyword), None)
+        if text is None and len(node.args) > 1:
+            text = node.args[1]
+        if text is None:
+            continue
+        for literal in ast.walk(text):
+            if isinstance(literal, ast.Constant) and isinstance(literal.value, str):
+                yield literal.value
+
+
+def _markup(source, function, keyword):
+    return [literal for literal in _text_literals(source, function, keyword) if TAG.search(literal)]
+
+
+@pytest.mark.unit
+def test_the_text_scanner_finds_markup_in_every_form_of_message():
+    """A scanner that missed one of these forms would pass the source check below."""
+    source = '''
+update_status(instance, "<b>Saved</b>")
+update_status(instance, message=f"Renamed to <i>{new_name}</i>", color="success")
+notifications.update_status(instance, "Deleted " + file_name + "</span>")
+update_status(instance, "Plain text with 1 < 2")
+update_log(instance, "<b>a log line</b>")
+update_log(instance, update_text=f"<i>{file_name}</i> by keyword")
+'''
+
+    assert _markup(source, "update_status", "message") == ["<b>Saved</b>", "Renamed to <i>", "</i>", "</span>"]
+    assert _markup(source, "update_log", "update_text") == ["<b>a log line</b>", "<i>", "</i> by keyword"]
+
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _python_sources():
+    """Every Python file of the app, leaving out the tests, hidden directories and any
+    virtualenv inside the checkout."""
+    for directory, subdirectories, files in os.walk(ROOT):
+        subdirectories[:] = [
+            name for name in subdirectories
+            if not name.startswith(".") and name not in ("tests", "__pycache__")
+            and not os.path.exists(os.path.join(directory, name, "pyvenv.cfg"))
+        ]
+        for name in files:
+            if name.endswith(".py"):
+                path = os.path.join(directory, name)
+                with open(path, encoding="utf-8") as handle:
+                    yield os.path.relpath(path, ROOT), handle.read()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("function, keyword, path, literal", [
+    ("update_status", "message", "artwork_curator.py", "Renamed to "),
+    ("update_status", "message", "web_routes.py", "Upload rejected, "),
+    ("update_log", "update_text", "artwork_curator.py", "' to '"),
+    ("update_log", "update_text", "web_routes.py", "\N{NO ENTRY} Webhook request rejected (missing or invalid token)"),
+])
+def test_the_text_scanner_reaches_the_app_sources(function, keyword, path, literal):
+    """A walk that found no calls would pass the check below without reading any."""
+    sources = dict(_python_sources())
+
+    assert literal in list(_text_literals(sources[path], function, keyword))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("function, keyword", TEXT_SINKS)
+def test_no_server_text_in_the_python_sources_carries_markup(function, keyword):
+    """The status bar and the session log write their text as text, so a tag in one would
+    show on the page as angle brackets rather than as formatting."""
+    offenders = {
+        path: markup
+        for path, source in _python_sources()
+        if (markup := _markup(source, function, keyword))
+    }
+
+    assert offenders == {}

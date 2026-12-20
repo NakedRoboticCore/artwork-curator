@@ -968,7 +968,7 @@ function updateStatus(message, color = "info", sticky = false, spinner = false, 
     }
     
     // Update the message and color
-    messageEl.innerHTML = message;
+    messageEl.textContent = message;
 
     // If the passed color is not valid, default to 'info'
     const bootstrapColors = ['primary', 'secondary', 'success', 'danger', 'warning', 'info', 'light', 'dark'];
@@ -1056,7 +1056,7 @@ function updateLog(message, color = null) {
     // until the browser runs out of memory.
     const entry = document.createElement("div");
     entry.className = "log_message";
-    entry.innerHTML = message;
+    entry.textContent = message;
     statusElement.prepend(entry);
 
     const MAX_LOG_LINES = 500;
