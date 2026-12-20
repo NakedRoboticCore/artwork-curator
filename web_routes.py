@@ -70,7 +70,8 @@ def login_required(f):
     return decorated_function
 
 def get_oidc_redirect_uri(config):
-    if config.external_url:
+    """A hand edited config can hold a number or a list in external_url, which counts as unset."""
+    if config.external_url and isinstance(config.external_url, str):
         base_url = config.external_url.rstrip("/")
         return f"{base_url}/login/oidc/callback"
     
