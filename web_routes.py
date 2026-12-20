@@ -10,12 +10,14 @@ The routes are organized into:
 - Helper functions for file uploads and processing
 """
 
-import os, logging, flask.cli, sys, re, base64, hmac, shutil, tempfile, zipfile, subprocess, threading, uuid, requests
+import os, logging, flask.cli, sys, re, base64, hmac, secrets, shutil, tempfile, zipfile, subprocess, threading, uuid, requests
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 from packaging import version
 from plexapi.server import PlexServer
 from flask import render_template, send_from_directory, request, redirect, url_for, session, jsonify
+from flask_socketio import SocketIO
 from requests_oauthlib import OAuth2Session
 from functools import wraps
 from core import globals
@@ -73,6 +75,41 @@ def get_oidc_redirect_uri(config):
         return f"{base_url}/login/oidc/callback"
     
     return url_for("oidc_callback", _external=True)
+
+def configure_session(web_app):
+    """Session settings for the login. SameSite=Lax keeps the cookie off a request another site
+       starts, the Socket.IO handshake included, while still sending it on the top level redirect
+       back from an OIDC provider, which Strict would drop."""
+    web_app.config['SECRET_KEY'] = secrets.token_hex(32)
+    web_app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=7)
+    web_app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+
+def socket_origin_allowed(origin, environ):
+    """Whether a page at this Origin may open the socket.
+
+       The same origin check engineio makes by default, the scheme and host the request came in
+       on, or the ones a reverse proxy forwarded, plus the origin of external_url when it is set.
+       external_url is read on every handshake so a change saved in settings applies at once."""
+    if not origin:
+        return False
+    allowed = set()
+    if 'HTTP_HOST' in environ:
+        scheme = environ['wsgi.url_scheme']
+        host = environ['HTTP_HOST']
+        allowed.add(f"{scheme}://{host}")
+        forwarded_scheme = environ.get('HTTP_X_FORWARDED_PROTO', scheme).split(',')[0].strip()
+        forwarded_host = environ.get('HTTP_X_FORWARDED_HOST', host).split(',')[0].strip()
+        allowed.add(f"{forwarded_scheme}://{forwarded_host}")
+    config = globals.config if hasattr(globals, 'config') and globals.config else None
+    if config and config.external_url:
+        external = urlsplit(config.external_url)
+        allowed.add(f"{external.scheme}://{external.netloc}")
+    return origin.lower() in {entry.lower() for entry in allowed}
+
+def create_web_socket(web_app):
+    """Build the Socket.IO server the web UI runs over. Every UI action and the whole config go
+       over it, so only the app's own pages may connect, not any page the operator has open."""
+    return SocketIO(web_app, cors_allowed_origins=socket_origin_allowed, async_mode="threading")
 
 def setup_routes(web_app, config: Config):
     """
@@ -570,7 +607,8 @@ def setup_socket_handlers(
         config.load()
         update_scheduled_jobs()
         update_log(instance, "🔄 Configuration loaded")
-        notify_web(instance, "load_config", {"config": vars(config)})
+        # The config holds the Plex token and every secret, so it goes to the asking socket alone
+        notify_web(instance, "load_config", {"config": vars(config)}, to=request.sid)
 
     @globals.web_socket.on("load_bulk_filelist")
     def load_bulk_filelist(data):
