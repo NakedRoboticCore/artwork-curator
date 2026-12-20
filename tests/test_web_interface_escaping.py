@@ -16,6 +16,12 @@ see is which element a value lands in, only that it lands in one by textContent.
 The run history label and outcome cells are the exception. They are built with DOM calls
 rather than written as markup, and when node is installed the label cell builder runs
 under it against a stand-in document that refuses innerHTML.
+
+One sink is still open. updateStatus writes its message with innerHTML, and server status
+messages carry file names and run labels into it. So do messages the page raises itself:
+showLogsforRun puts the run label into one when a run has no log file or its log cannot be
+read, and openBulkImportFile puts the file name into one when the file is missing. Writing
+the status bar as text is a separate change.
 """
 
 import json
