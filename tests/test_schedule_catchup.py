@@ -59,6 +59,37 @@ def test_record_schedule_run_stamps_last_run_and_saves(scheduler):
     config.save.assert_called_once()
 
 
+def test_record_schedule_run_moves_next_run_when_the_scheduler_has_no_job(scheduler):
+    # An empty SchedulerService has no job for this ID, so the stamp has to work
+    # the next run out from the schedule itself.
+    schedule_id = str(uuid.uuid4())
+    config = FakeConfig(schedules=[{
+        "id": schedule_id,
+        "file": "bulk_import.txt",
+        "interval_value": 2,
+        "interval_unit": "hours",
+        "next_run": "2099-01-01T02:00:00",
+    }])
+    globals.config = config
+
+    with patch("artwork_curator.datetime") as mock_now, \
+         patch("models.bulk_schedule.datetime") as mock_schedule_now:
+        for mock_datetime in (mock_now, mock_schedule_now):
+            mock_datetime.now.return_value = real_datetime(2099, 3, 14, 10, 0)
+            mock_datetime.fromisoformat = real_datetime.fromisoformat
+        record_schedule_run(schedule_id=schedule_id)
+
+    assert config.schedules[0] == {
+        "id": schedule_id,
+        "file": "bulk_import.txt",
+        "interval_value": 2,
+        "interval_unit": "hours",
+        "last_run": "2099-03-14T10:00:00",
+        "next_run": "2099-03-14T12:00:00",
+    }
+    config.save.assert_called_once()
+
+
 def test_record_schedule_run_is_a_no_op_for_an_unknown_id(scheduler):
     schedule_id = str(uuid.uuid4())
     config = FakeConfig(schedules=[{"id": schedule_id, "file": "bulk_import.txt", "time": "02:00"}])

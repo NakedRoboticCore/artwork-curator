@@ -917,7 +917,7 @@ def record_schedule_run(schedule_id):
                     each_schedule["next_run"] = job.next_run.isoformat()
                 else:
                     sched = BulkSchedule(**each_schedule)
-                    each_schedule["nex_trun"] = sched.compute_next_run()
+                    each_schedule["next_run"] = sched.compute_next_run()
 
         globals.config.save()
     except Exception as e:
