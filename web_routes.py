@@ -649,18 +649,24 @@ def setup_socket_handlers(
     def get_log_file(data):
         """Get the contents of a log file and send them back to the frontend"""
         instance = Instance(data.get("instance_id"), "web")
-        log_file_name = data.get("log_file_name")
+        log_file_name = os.path.basename(data.get("log_file_name") or "")
         full_path = os.path.join(DEFAULT_LOG_PATH, log_file_name)
         log_file_contents = ""
         error = ""
 
-        try:
-            with open(full_path, "r", encoding="utf-8") as log_file:
-                log_file_contents = log_file.read()
-            debug_me(f"Successfully obtained contents of log file '{log_file_name}'")
-        except OSError as e:
-            debug_me(f"Unable to read contents of log file '{log_file_name}': {e.strerror}")
-            error = e.strerror
+        # The name comes from the socket client, so only a log the run history points at is opened.
+        # A run that wrote no log holds an empty name, which an empty request would match.
+        if log_file_name and any(run.get("log_file") == log_file_name for run in RunHistory().get_runs()):
+            try:
+                with open(full_path, "r", encoding="utf-8") as log_file:
+                    log_file_contents = log_file.read()
+                debug_me(f"Successfully obtained contents of log file '{log_file_name}'")
+            except OSError as e:
+                debug_me(f"Unable to read contents of log file '{log_file_name}': {e.strerror}")
+                error = e.strerror
+        else:
+            error = "No run in the run history has this log file"
+            debug_me(f"Refused to open log file {log_file_name!r}: {error}")
 
         notify_web(
             instance=instance,
