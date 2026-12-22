@@ -1128,8 +1128,6 @@ if __name__ == "__main__":
         filters=args.filters,
         exclude=args.exclude,
         year=args.year,
-        local_assets=args.local_assets,
-        kometa=args.kometa,
         stage=args.stage,
         temp=args.temp,
         no_cache=args.no_cache,
@@ -1305,7 +1303,7 @@ if __name__ == "__main__":
 
         # If no CLI arguments, proceed with UI creation (if not in interactive CLI mode)
         if not interactive_cli:
-            update_log(cli_instance, f"🚀 Starting Artwork Curator {CURRENT_VERSION} in web mode")
+            update_log(cli_instance, f"🚀 Starting Artwork Curator {CURRENT_VERSION} in web mode on port {cli_options.port or DEFAULT_WEB_PORT}")
             if globals.docker:
                 update_log(cli_instance, "🐳 Running in Docker environment")
             # Setup scheduler only in the main process to avoid duplication
