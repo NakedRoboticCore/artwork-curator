@@ -96,6 +96,8 @@ class Config:
         tv_library: List of TV library names in Plex
         movie_library: List of movie library names in Plex
         mediux_filters: Default filters for MediUX scraping
+        mediux_original_quality: Default Mediux quality setting
+        mediux_quality_fallback: Fall back to JPEG alternatives if original asset too large
         tpdb_filters: Default filters for ThePosterDB scraping
         kometa_base: Base directory for Kometa asset storage
         temp_dir: (Optional) Temporary directory for testing purposes
@@ -148,6 +150,8 @@ class Config:
         self.tv_library: List[str] = []
         self.movie_library: List[str] = []
         self.mediux_filters: List[str] = DEFAULT_MEDIUX_FILTERS
+        self.mediux_original_quality: bool = True
+        self.mediux_quality_fallback: bool = True
         self.tpdb_filters: List[str] = DEFAULT_TPDB_FILTERS
         self.kometa_base: str = ""
         self.temp_dir: str = ""
@@ -209,6 +213,8 @@ class Config:
             self.tv_library = config.get("tv_library", [])
             self.movie_library = config.get("movie_library", [])
             self.mediux_filters = config.get("mediux_filters", [])
+            self.mediux_original_quality = config.get("mediux_original_quality", True)
+            self.mediux_quality_fallback = config.get("mediux_quality_fallback", True)
             self.tpdb_filters = config.get("tpdb_filters", [])
             docker_kometa_base_missing = False
             docker_kometa_config_missing = False
@@ -311,6 +317,8 @@ class Config:
             "tv_library": [],
             "movie_library": [],
             "mediux_filters": DEFAULT_MEDIUX_FILTERS,
+            "mediux_original_quality": True,
+            "mediux_quality_fallback": True,
             "tpdb_filters": DEFAULT_TPDB_FILTERS,
             "kometa_base": "",
             "temp_dir": "",
@@ -385,6 +393,8 @@ class Config:
             "tv_library": self.tv_library,
             "movie_library": self.movie_library,
             "mediux_filters": self.mediux_filters,
+            "mediux_original_quality": self.mediux_original_quality,
+            "mediux_quality_fallback": self.mediux_quality_fallback,
             "tpdb_filters": self.tpdb_filters,
             "kometa_base": self.kometa_base,
             "temp_dir": self.temp_dir,
@@ -425,7 +435,7 @@ class Config:
             "plex_connect_timeout": self.plex_connect_timeout,
             "kometa_download_timeout": self.kometa_download_timeout,
             "upload_retry_attempts": self.upload_retry_attempts,
-            "upload_retry_backoff_seconds": self.upload_retry_backoff_seconds
+            "upload_retry_backoff_seconds": self.upload_retry_backoff_seconds,
         }
 
         try:

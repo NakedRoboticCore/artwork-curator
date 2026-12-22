@@ -30,8 +30,6 @@ class UploadProcessor:
 
     def set_options(self, options: Options) -> None:
         self.options = options
-        self.local_assets: bool = self.options.local_assets or globals.config.plex_local_assets
-        self.kometa: bool = self.options.kometa or globals.config.save_to_kometa
         self.kometa_auto_run: bool = globals.config.kometa_auto_run and not self.options.temp
         self.skip_locked: bool = self.options.skip_locked or globals.config.skip_locked_artwork
         requested_artist_updates: bool = self.options.allow_artist_updates or globals.config.allow_artist_updates
@@ -103,6 +101,7 @@ class UploadProcessor:
             raise ScraperException(f"{description} | {str(e)}") from None
         try:
             tmdb_id = int(poster_page_soup.find('div', {"data-media-id": True})['data-media-id'])
+            self.callbacks.debug(f"Obtained TMDb ID: {tmdb_id}")
             return tmdb_id
         except (KeyError, TypeError, ValueError) as e:
             self.callbacks.debug(f"Failed to extract TMDb ID from poster page, trying another way. Error was: {e}")
@@ -154,7 +153,7 @@ class UploadProcessor:
         result = None
         description = f"{title} • {author}"
 
-        if self.local_assets:
+        if globals.config.plex_local_assets:
             if len(artwork_list) == 1:
                 single_type = ARTWORK_TYPE_MAP.get(artwork_list[0].get("file_type"))
                 raise CollectionsNotSupported(f'{description} | {single_type} not processed (collections are not supported in Plex local assets mode)')
@@ -192,7 +191,7 @@ class UploadProcessor:
                 artwork["media_type"] = MediaType.COLLECTION.value
                 if hasattr(collection_item, "ratingKey"):
                     artwork["ratingKey"] = collection_item.ratingKey
-                if self.kometa:
+                if globals.config.save_to_kometa:
                     asset_folder = collection_item.title.replace("/", "").replace(":", "")
                     saver = KometaSaver(artwork_type, library)
                     saver.download_timeout = self.config.kometa_download_timeout
@@ -203,7 +202,12 @@ class UploadProcessor:
                     saver.dest_dir = os.path.join(base_dir, library, asset_folder)
                     self.callbacks.debug(f"Destination directory is {saver.dest_dir}")
                     saver.dest_file_name = ARTWORK_FILENAME_MAP.get(artwork.get('file_type'), 'poster')
-                    saver.dest_file_ext = ".jpg"
+                    if source == ScraperSource.MEDIUX.value and artwork.get("url") and "/original/" in artwork['url']:
+                        saver.dest_file_ext = "." + artwork['url'].split(".")[-1].strip()
+                    else:
+                        saver.dest_file_ext = ".jpg"
+                    if source == ScraperSource.MEDIUX.value and self.config.mediux_original_quality and artwork.get("url") and "/jpg/" in artwork['url']:
+                        self.callbacks.log(f"⚠️ {description} | Original {artwork_type.lower()} is too large, obtaining JPEG alternative")
                     saver.set_description(description)
                     saver.set_options(self.options)
                     result = saver.save_to_kometa()
@@ -277,7 +281,7 @@ class UploadProcessor:
         normalized_mappings = [{
             "plex_path": normalize_path(mapping.get("plex_path", "")),
             "app_path": normalize_path(mapping.get("app_path", ""))
-        } for mapping in globals.config.path_mappings] if self.local_assets else []
+        } for mapping in globals.config.path_mappings] if globals.config.plex_local_assets else []
 
         for artwork in artwork_list:
             if globals.cancel_scrape:
@@ -305,7 +309,7 @@ class UploadProcessor:
                 desc = description.replace(artwork["title"], alt_title) if alt_title else description
                 movie_path = os.path.dirname(normalize_path(movie_item.locations[0]))
 
-                if self.local_assets or self.kometa:
+                if globals.config.plex_local_assets or globals.config.save_to_kometa:
 
                     saver = KometaSaver(artwork_type, library)
                     saver.download_timeout = self.config.kometa_download_timeout
@@ -313,7 +317,7 @@ class UploadProcessor:
                     saver.retry_backoff = self.config.upload_retry_backoff_seconds
                     saver.set_artwork(artwork)
 
-                    if self.local_assets:
+                    if globals.config.plex_local_assets:
                         remapped = False
                         for mapping in normalized_mappings:
                             if mapping["plex_path"] in movie_path:
@@ -331,14 +335,19 @@ class UploadProcessor:
 
                         saver.dest_dir = movie_path
                     
-                    elif self.kometa:
+                    elif globals.config.save_to_kometa:
                         asset_folder = get_path_parts(movie_path)[-1]
                         base_dir = (DOCKER_KOMETA_TEMP_PATH if self.options.temp else DOCKER_KOMETA_ASSETS_PATH) if globals.docker else getattr(globals.config, "temp_dir" if self.options.temp else "kometa_base", None)
                         saver.dest_dir = os.path.join(base_dir, library, asset_folder)
 
                     self.callbacks.debug(f"Destination directory is {saver.dest_dir}")
                     saver.dest_file_name = ARTWORK_FILENAME_MAP.get(artwork.get('file_type'), 'poster')
-                    saver.dest_file_ext = ".jpg"
+                    if source == ScraperSource.MEDIUX.value and artwork.get("url") and "/original/" in artwork['url']:
+                        saver.dest_file_ext = "." + artwork['url'].split(".")[-1].strip()
+                    else:
+                        saver.dest_file_ext = ".jpg"
+                    if source == ScraperSource.MEDIUX.value and self.config.mediux_original_quality and artwork.get("url") and "/jpg/" in artwork['url']:
+                        self.callbacks.log(f"⚠️ {desc} | Original {artwork_type.lower()} is too large, obtaining JPEG alternative")
                     saver.set_description(desc)
                     saver.set_options(self.options)
                     if locally_matched:
@@ -348,7 +357,7 @@ class UploadProcessor:
                         artwork["status"] = "new"
                     elif result.startswith("♻️"):
                         artwork["status"] = "updated"                    
-                    if self.local_assets and (result.startswith("✅") or result.startswith("♻️")):
+                    if globals.config.plex_local_assets and (result.startswith("✅") or result.startswith("♻️")):
                         movie_item.refresh()
                 else:
                     uploader = PlexUploader(movie_item, artwork_type, artwork_id)
@@ -391,7 +400,7 @@ class UploadProcessor:
         tmdb_id = resolved_tmdb_id or tmdb_id
         lookup_key = (title, year, tmdb_id, author, source)
 
-        self.staging: bool = self.kometa and (globals.config.stage_assets or self.options.stage)
+        self.staging: bool = globals.config.save_to_kometa and (globals.config.stage_assets or self.options.stage)
 
         try:
             tv_show_items, libraries = self.plex.find_in_library(MediaType.TV_SHOW, lookup_key)
@@ -411,7 +420,7 @@ class UploadProcessor:
         normalized_mappings = [{
             "plex_path": normalize_path(mapping.get("plex_path", "")),
             "app_path": normalize_path(mapping.get("app_path", "")),
-        } for mapping in globals.config.path_mappings] if self.local_assets else []
+        } for mapping in globals.config.path_mappings] if globals.config.plex_local_assets else []
 
         # Cache per-library Plex metadata once so we don't re-fetch seasons/episodes/paths on every asset
         library_cache: dict[str, dict] = {}
@@ -454,7 +463,7 @@ class UploadProcessor:
                     description = f"{title} ({year}) • {author} • {season} • Episode {artwork['episode']:02}"
                 elif (artwork['episode'] is None or artwork['episode'] in ["Cover", "Backdrop"]) and is_numeric(artwork['season']):
                     description = f"{title} ({year}) • {author} • {season}"
-                elif artwork['season'] is None or artwork['season'] in ["Cover", "Backdrop"] or isinstance(artwork['season'], str) and artwork['season'].startswith("SquareArt"):
+                elif artwork['season'] is None or artwork['season'] in ["Cover", "Backdrop", "ClearLogo", "SquareArt"]:
                     description = f"{title} ({year}) • {author}"
 
                 artwork_type = ARTWORK_TYPE_MAP.get(artwork.get('file_type'))
@@ -492,29 +501,15 @@ class UploadProcessor:
                     if isinstance(artwork['season'], str):
                         # This is a show-level asset, it could be a show cover, background or square art
                         final_path = show_path
+                        upload_target = tv_show
                         if artwork['season'] == "Cover":
-                            upload_target = tv_show
                             file_name = "poster"
                         elif artwork['season'] == "Backdrop":
-                            upload_target = tv_show
                             file_name = "background"
-                        elif "SquareArt" in artwork['season']:
-                            sq = artwork['season'].split("_")[-1]
-                            upload_target = tv_show
-                            if sq == "0":
-                                # For the first square art asset processed, we set the upload target (for Plex uploads)
-                                # and the file_name to 'square.ext' for Kometa asset directory
-                                file_name = "square"
-                            elif self.kometa:
-                                # If there's more than one square art asset in the set and we're saving to Kometa asset directory,
-                                # we save the additional assets as 'square_alt_#.ext' so the user can rename the one they want to use
-                                file_name = f"square_alt_{sq}"
-                            else:
-                                # If we're applying directly to a Plex server, only process the first one and ignore the rest
-                                result = f"⚠️ {desc} | Ignoring additional square art asset"
-                                self.callbacks.log(message=result)
-                                self.callbacks.record_result(result=result, count_asset=False, library=library)
-                                continue
+                        elif artwork['season'] == "ClearLogo":
+                            file_name = "clearlogo"
+                        elif artwork['season'] == "SquareArt":
+                            file_name = "square"
 
                     elif is_numeric(artwork['season']) and artwork['season'] >= 0:
                         # This is either a season asset (season cover) or an episode asset (title card)
@@ -528,7 +523,7 @@ class UploadProcessor:
                         else:
                             artwork.pop("ratingKey", None)
 
-                        if self.local_assets and is_season_available:
+                        if globals.config.plex_local_assets and is_season_available:
                             item_path = normalize_path(_season.episodes()[0].media[0].parts[0].file)
                             final_path = os.path.dirname(item_path)
 
@@ -538,15 +533,15 @@ class UploadProcessor:
                                 self.callbacks.debug(f"Staging is {'enabled' if self.staging else 'disabled'}")
                                 if artwork['episode'] == "Cover":
                                     file_name = f"Season{artwork['season']:02}"
-                                    if artwork['season'] == 0 and self.local_assets:
+                                    if artwork['season'] == 0 and globals.config.plex_local_assets:
                                         file_name = "season-specials-poster"
                                 elif artwork['episode'] == "Backdrop":
-                                    separator = "-" if self.local_assets else "_"
+                                    separator = "-" if globals.config.plex_local_assets else "_"
                                     file_name = f"Season{artwork['season']:02}{separator}background"
-                                    if artwork['season'] == 0 and self.local_assets:
+                                    if artwork['season'] == 0 and globals.config.plex_local_assets:
                                         file_name = "season-specials-background"
 
-                                if not self.kometa:
+                                if not globals.config.save_to_kometa:
                                     upload_target = _season
                             else:
                                 artwork["unavailable"] = True
@@ -575,11 +570,11 @@ class UploadProcessor:
 
                                 if (is_season_available and is_episode_available) or self.staging:
                                     file_name = f"S{artwork['season']:02}E{artwork['episode']:02}"
-                                    if self.local_assets and is_episode_available:
+                                    if globals.config.plex_local_assets and is_episode_available:
                                         # To save as local asset the filename has to match the episode filename
                                         ep_path = _episode.media[0].parts[0].file
                                         file_name = os.path.splitext(get_path_parts(ep_path)[-1])[0]
-                                    if not self.kometa:
+                                    if not globals.config.save_to_kometa:
                                         upload_target = _episode
                                 else:
                                     artwork["unavailable"] = True
@@ -597,14 +592,14 @@ class UploadProcessor:
                 except (AttributeError, KeyError, NotFound) as e:
                     raise ShowNotFound(f"{desc} | Not available on Plex in {library}: {e.name}") from e
                     
-                if self.local_assets or self.kometa:
+                if globals.config.plex_local_assets or globals.config.save_to_kometa:
                     saver = KometaSaver(artwork_type, library)
                     saver.download_timeout = self.config.kometa_download_timeout
                     saver.retry_attempts = self.config.upload_retry_attempts
                     saver.retry_backoff = self.config.upload_retry_backoff_seconds
                     saver.set_artwork(artwork)
 
-                    if self.local_assets and upload_target:
+                    if globals.config.plex_local_assets and upload_target:
                         remapped = False
                         for mapping in normalized_mappings:
                             if mapping["plex_path"] in final_path:
@@ -621,13 +616,18 @@ class UploadProcessor:
 
                         saver.dest_dir = final_path
 
-                    elif self.kometa:
+                    elif globals.config.save_to_kometa:
                         base_dir = (DOCKER_KOMETA_TEMP_PATH if self.options.temp else DOCKER_KOMETA_ASSETS_PATH) if globals.docker else getattr(globals.config, 'temp_dir' if self.options.temp else 'kometa_base', None)
                         saver.dest_dir = os.path.join(base_dir, library, asset_folder)
 
                     self.callbacks.debug(f"Destination directory is {saver.dest_dir}")
                     saver.dest_file_name = file_name
-                    saver.dest_file_ext = ".jpg"
+                    if source == ScraperSource.MEDIUX.value and artwork.get("url") and "/original/" in artwork['url']:
+                        saver.dest_file_ext = "." + artwork['url'].split(".")[-1].strip()
+                    else:
+                        saver.dest_file_ext = ".jpg"
+                    if source == ScraperSource.MEDIUX.value and self.config.mediux_original_quality and artwork.get("url") and "/jpg/" in artwork['url']:
+                        self.callbacks.log(f"⚠️ {desc} | Original {artwork_type.lower()} is too large, obtaining JPEG alternative")
                     saver.set_description(desc)
                     saver.set_options(self.options)
 
@@ -640,7 +640,7 @@ class UploadProcessor:
                     elif result.startswith("♻️"):
                         artwork["status"] = "updated"                                             
 
-                    if self.local_assets and upload_target and (result.startswith("✅") or result.startswith("♻️")):
+                    if globals.config.plex_local_assets and upload_target and (result.startswith("✅") or result.startswith("♻️")):
                         upload_target.refresh()
 
                 elif upload_target:

@@ -31,7 +31,7 @@ def match_key(library_map: Dict, title: str, season: int=None, episode: int=None
     elif season is not None:
         ratingKey = next((key for key in matching_keys if any(asset["season"] == season and (asset["episode"] in ["Cover", "Backdrop"] or asset["episode"] is None) for asset in library_map[key]["updated_assets"])), None)
     else:
-        ratingKey = next((key for key in matching_keys if any(asset["file_type"] in [FileType.MOVIE_POSTER.value, FileType.COLLECTION_POSTER.value, FileType.SHOW_COVER.value, FileType.BACKGROUND.value, FileType.SQUARE_ART.value] for asset in library_map[key]["updated_assets"])), None)
+        ratingKey = next((key for key in matching_keys if any(asset["file_type"] in [FileType.MOVIE_POSTER.value, FileType.COLLECTION_POSTER.value, FileType.SHOW_COVER.value, FileType.BACKGROUND.value, FileType.SQUARE_ART.value, FileType.CLEAR_LOGO.value] for asset in library_map[key]["updated_assets"])), None)
     return ratingKey
 
 def match_asset(asset_list: List[Dict], file_type: str, season: int=None, episode: int=None) -> Dict:
@@ -85,7 +85,7 @@ def parse_overlays_log(line: str, title: str) -> Tuple[Optional[int], Optional[i
 
 def parse_operations_log(line: str) -> Dict[str, Union[str, int]]:
     pattern = re.compile(
-        r"updated\s+(?P<title>.+?)(?:\s+(?:Season\s+(?P<season_num>\d+)|S(?P<s_num>\d+)E(?P<e_num>\d+)))?'s\s+(?P<asset_type>poster|background|square_art)\b",
+        r"updated\s+(?P<title>.+?)(?:\s+(?:Season\s+(?P<season_num>\d+)|S(?P<s_num>\d+)E(?P<e_num>\d+)))?'s\s+(?P<asset_type>poster|background|logo|square_art)\b",
         re.IGNORECASE
     )
     match = pattern.search(line)
@@ -107,7 +107,6 @@ def parse_operations_log(line: str) -> Dict[str, Union[str, int]]:
             asset_type = FileType.SEASON_COVER.value
         elif data["asset_type"] == "background":
             asset_type = FileType.BACKGROUND.value
-
     else:
         asset_type = data["asset_type"]
 
@@ -550,6 +549,9 @@ class KometaRunner:
                             elif matched_type == "square_art":
                                 file_type = FileType.SQUARE_ART.value
                                 asset_type = f"Square art"
+                            elif matched_type == "logo":
+                                file_type = FileType.CLEAR_LOGO.value
+                                asset_type = f"Clear logo"
                             elif matched_type == "season_cover":
                                 file_type = FileType.SEASON_COVER.value
                                 asset_type = "Season cover"

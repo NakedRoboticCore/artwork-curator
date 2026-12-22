@@ -136,6 +136,18 @@ const runNowLabel = document.getElementById("run_now_label");
 const runNowCheckbox = document.getElementById("run_now_checkbox");
 const bulkFileSwitcher = document.getElementById("switch_bulk_file");
 
+const appHeader = document.querySelector('.sticky-app-header');
+if (appHeader) {
+    const updateHeaderOffset = () => {
+        document.documentElement.style.setProperty(
+            '--app-header-height',
+            `${appHeader.offsetHeight}px`
+        );
+    };
+    new ResizeObserver(updateHeaderOffset).observe(appHeader);
+    updateHeaderOffset();
+}
+
 // Event listeners
 document.addEventListener("DOMContentLoaded", function () {
     updateLog("📍 New session started with ID: " + instanceId)
@@ -1377,6 +1389,10 @@ function getCurrentConfigForm() {
     current_form.mediux_filters = Array.from(document.querySelectorAll('[id^="m_filter-"]:checked'))
         .map(checkbox => checkbox.value);
 
+    // Get Mediux quality settings
+    current_form.mediux_original_quality = document.getElementById("mediux_original_quality").checked;
+    current_form.mediux_quality_fallback = document.getElementById("mediux_quality_fallback").checked;
+
     // Get selected tpdb filters
     current_form.tpdb_filters = Array.from(document.querySelectorAll('[id^="p_filter-"]:checked'))
         .map(checkbox => checkbox.value);
@@ -1657,6 +1673,9 @@ function updateConfigUI(config) {
             checkbox.checked = config.mediux_filters.includes(checkbox.value);
         });
     }
+    document.getElementById("mediux_original_quality").checked = config.mediux_original_quality;
+    document.getElementById("mediux_quality_fallback").checked = config.mediux_quality_fallback;
+    toggleMediuxQuality();
     
     if (Array.isArray(config.tpdb_filters)) {
         document.querySelectorAll('[id^="p_filter-"]').forEach(checkbox => {
@@ -2565,7 +2584,7 @@ function filterLogContent(logContent, logFilterToggles=null) {
     if (!logContent) return;
 
     function isValidLine(line) {
-        const assetRegex = /\b(Poster|Season|Specials|Movie|Show|Square|Error|Background|not processed)\b/i;
+        const assetRegex = /\b(Poster|Season|Specials|Movie|Show|Square|Error|Clear logo|Background|not processed)\b/i;
         return assetRegex.test(line);
     }
 
@@ -3992,6 +4011,7 @@ function togglePathMappings() {
 
     toggleKometaLabels();
     togglePlexOptions();
+    toggleMediuxQuality();
     
     pathMappings.classList.toggle("d-none", !plexLocalAssets.checked)
 }
@@ -4356,5 +4376,33 @@ function toggleKometaAutoRunSettings() {
         configDir.required = false;
         containerName.required = false;
         dockerWarning.querySelector("custom").innerHTML = "asset and temp directories are hardcoded inside the container to <code>/assets</code> and <code>/temp</code> respectively"
+    }
+}
+
+// Add event listener for Mediux original quality checkbox
+document.getElementById("mediux_original_quality").addEventListener("change", toggleMediuxQuality)
+
+function toggleMediuxQuality() {
+    const originalQuality = document.getElementById("mediux_original_quality").checked;
+    const plexLocalAssets = document.getElementById("plex_local_assets").checked;
+    const qualityFallbackToggle = document.getElementById("mediux_quality_fallback");
+
+    if (!originalQuality) {
+        qualityFallbackToggle.checked = false;
+        qualityFallbackToggle.disabled = true;
+    } else {
+        qualityFallbackToggle.disabled = false;
+    }
+
+    if (plexLocalAssets) {
+        qualityFallbackToggle.disabled = true;
+        if (originalQuality) {
+            qualityFallbackToggle.checked = false;
+        }
+    } else {
+        qualityFallbackToggle.disabled = false;
+        if (originalQuality) {
+            qualityFallbackToggle.checked = true;
+        }
     }
 }

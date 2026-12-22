@@ -14,6 +14,7 @@ class FilterType(str, Enum):
     MOVIE_POSTER = "movie_poster"
     COLLECTION_POSTER = "collection_poster"
     SQUARE_ART = "square_art"
+    CLEAR_LOGO = "clear_logo"
 
 
 class MediaType(str, Enum):
@@ -39,6 +40,7 @@ class ArtworkIDPrefix(str, Enum):
     """Prefixes for artwork ID labels in Plex."""
     BACKGROUND = "BID:"
     SQUARE_ART = "SAID:"
+    CLEAR_LOGO = "LID:"
     SHOW_COVER = "CID:"
     POSTER = "PID:"
     SEASON = "SID:"
@@ -92,6 +94,7 @@ class FileType(str, Enum):
     COLLECTION_POSTER = "collection_poster"
     ALBUM_ART = "album_art"
     SQUARE_ART = "square_art"
+    CLEAR_LOGO = "clear_logo"
 
 class RunType(str, Enum):
     """Types of runs"""

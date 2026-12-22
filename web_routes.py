@@ -44,7 +44,10 @@ from core.constants import (
     OIDC_REQUEST_TIMEOUT,
     DOCKER_KOMETA_ASSETS_PATH,
     DOCKER_KOMETA_TEMP_PATH,
-    DOCKER_KOMETA_CONFIG_PATH
+    DOCKER_KOMETA_CONFIG_PATH,
+    DEFAULT_MEDIUX_FILTERS,
+    SEASON_LABEL_MAP,
+    EPISODE_LABEL_MAP,
 )
 
 def authentication_required():
@@ -479,8 +482,6 @@ def setup_socket_handlers(
         update_scheduled_jobs,
         get_latest_version,
         current_version,
-        check_image_orientation,
-        sort_key
     )
 
     # Temporary storage for chunked uploads
@@ -593,7 +594,7 @@ def setup_socket_handlers(
                 url = url + f" --year {year}"
             if options:
                 url = url + " " + " ".join(options)
-            if filters and len(filters) < 6:
+            if filters and len(filters) < 8:
                 url = url + " --filters " + " ".join(filters)
             process_scrape_url_from_web(instance, url)
 
@@ -1563,8 +1564,6 @@ def setup_socket_handlers(
                     plex_year,
                     upload_chunks,
                     filename_pattern,
-                    check_image_orientation,
-                    sort_key
                 )
 
                 # Cleanup after saving the file
@@ -1604,8 +1603,6 @@ def save_uploaded_file(
     plex_year: int,
     upload_chunks: dict,
     filename_pattern: re.Pattern,
-    check_image_orientation_func,
-    sort_key_func
 ):
     """
     Process the uploaded file from temp storage.
@@ -1618,8 +1615,6 @@ def save_uploaded_file(
         plex_year: Optional year override
         upload_chunks: Dictionary with temp file metadata
         filename_pattern: Regex pattern for validating filenames
-        check_image_orientation_func: Function to check image orientation
-        sort_key_func: Function to generate sort keys
     """
     from artwork_curator import process_uploaded_artwork
 
@@ -1667,8 +1662,6 @@ def save_uploaded_file(
                 filters=filters,
                 plex_title=plex_title,
                 plex_year=plex_year,
-                check_image_orientation_func=check_image_orientation_func,
-                sort_key_func=sort_key_func
             )
         except zipfile.BadZipFile:
             reject_upload(instance, file_name, "the file is not a ZIP archive")
@@ -1706,6 +1699,15 @@ def save_uploaded_file(
             debug_me(f"Deleted temporary ZIP file: {temp_zip_path}")
         except OSError as e:
             debug_me(f"Error deleting temporary ZIP file: {e}")
+
+        if artwork_dict is None:
+            globals.scrapes_running -= 1
+            if globals.scrapes_running <= 0:
+                globals.scrapes_running = 0
+                globals.cancel_scrape = False
+                notify_web(instance, "scrape_state", { "running": False, "type": globals.scrape_type })
+                globals.scrape_type = "stopped"
+            return
 
         process_uploaded_artwork(
             instance,
@@ -1758,8 +1760,6 @@ def extract_and_list_zip(
     filters: list,
     plex_title: str,
     plex_year: int,
-    check_image_orientation_func,
-    sort_key_func
 ) -> tuple[dict, int, str, str, str]:
     """
     Extract a ZIP file, flatten directories, and return a list of valid image files.
@@ -1769,18 +1769,22 @@ def extract_and_list_zip(
         extract_dir: Directory to extract into. The returned artwork dictionaries hold paths
             into it, so the caller creates it and removes it once it has finished reading them
         filename_pattern: Regex pattern for validating filenames
-        check_image_orientation_func: Function to check image orientation
-        sort_key_func: Function to generate sort keys
 
     Returns:
         List of artwork dictionaries sorted by media type, season, episode
     """
-    file_list = []
     zip_title = ""
     zip_author = ""
     zip_source = None
+    added_files = 0
     filtered_files = 0
-    # errored_files = 0
+    final_artwork = {
+        MediaType.MOVIE.value: {},
+        MediaType.TV_SHOW.value: {},
+        MediaType.COLLECTION.value: {},
+        "unavailable": {}
+    }
+    temp_dict = {}
 
     def progress_callback(current: int, total: int, title: str, bar_type:str = "main", bar_speed:str = "fast"):
         percent = (current / total * 100) if total > 0 else 0
@@ -1830,27 +1834,16 @@ def extract_and_list_zip(
         ]
         # total_files_in_zip = len(zip_infos)
         
-        notify_web(instance, "progress_bar", { "percent": 0, "message": "Parsing...", "bar_type": "main", "bar_speed": "fast" })
+        # notify_web(instance, "progress_bar", { "percent": 0, "message": "Parsing...", "bar_type": "main", "bar_speed": "fast" })
         globals.main_bar["active"] = False
        
         identified_media_map = {}
 
-        # Legacy Mediux ZIP files contain a source.txt file with metadata, we obtain title and author from there
+        # Legacy Mediux ZIP files contain a source.txt file with metadata, we reject them
         legacy_metadata_file = next((z for z in zip_ref.infolist() if os.path.basename(z.filename) == "source.txt"), None)
-        if not zip_source and legacy_metadata_file:
-            debug_me("Detected Mediux source")
-            zip_source = ScraperSource.MEDIUX.value
-            with zip_ref.open(legacy_metadata_file) as source, open(os.path.join(extract_dir, "source.txt"), "wb") as target:
-                target.write(source.read())
-            with open(os.path.join(extract_dir, "source.txt"), "r", encoding="utf-8") as source_file:
-                for line in source_file:
-                    if line.startswith("Title:"):
-                        zip_title = line.split("Title:")[1].strip()
-                        debug_me(f"Detected ZIP title: {zip_title}")
-                    if line.startswith("Author:"):
-                        zip_author = line.split("Author:")[1].strip()
-                        debug_me(f"Detected ZIP author: {zip_author}")
-            os.remove(os.path.join(extract_dir, "source.txt"))  # Clean up source.txt after obtaining author info
+        if legacy_metadata_file:
+            update_log(instance, f"❌ {zip_filename} | Legacy Mediux ZIP files are no longer supported. Please download a new ZIP file from Mediux.")
+            return None, 0, zip_title, zip_author, zip_source
 
         callbacks = ProcessingCallbacks(on_progress_update=progress_callback)
         callbacks.start_task(len(zip_infos), "Parsing ZIP file")
@@ -1880,183 +1873,158 @@ def extract_and_list_zip(
             # Obtain artwork title, year, media type, season, episode and artwork type by parsing the filename
             debug_me(f"Parsing artwork metadata from filename: {filename}")
             artwork = parse_title(os.path.splitext(filename)[0])
-            print(f"#"*200)
-            debug_me(artwork)
-            print(f"#"*200)
-            item_key = (artwork["title"], artwork["year"], None, zip_author, ScraperSource.UPLOAD.value)
-            print(item_key)
 
             if artwork["media"] == "unable_to_parse":
                 update_log(instance, f"❌ {filename} • {zip_author} | Unable to parse file name, format unrecognized")
-                # errored_files += 1
                 callbacks.advance_task()
                 callbacks.failed()
                 continue
             
-            # We start building a Title -> Media map with the media type (Movie, TV, Collection) correctly parsed by parse_title
-            if artwork["media"] != "Unknown" and artwork["title"] not in identified_media_map:
-                identified_media_map[artwork["title"]] = artwork["media"]
+            # Override title and year if provided, and remove them from the artwork item (they go in the item_key)
+            item_title = plex_title if plex_title else artwork["title"]
+            artwork.pop("title", None)
+            item_year = plex_year if plex_year else artwork.get("year")
+            artwork.pop("year", None)
+            
+            # We start building a {Title: Media} map with the media type (Movie, TV, Collection) correctly parsed by parse_title
+            if artwork["media"] != "Unknown" and item_title not in identified_media_map:
+                identified_media_map[item_title] = artwork["media"]
+            elif artwork["media"] == "Unknown" and item_title in identified_media_map:
+                artwork["media"] = identified_media_map[item_title]
 
-            # Override title and year if provided
-            artwork["title"] = plex_title if plex_title else artwork["title"]
-            artwork["year"] = plex_year if plex_year else artwork.get("year")
             # Add additional metadata
-            artwork["source"] = zip_source
             artwork["path"] = full_path
             artwork["checksum"] = md5
             artwork["id"] = "Upload"
-            artwork["author"] = zip_author
-            # Determine media type via Plex lookup if not a collection, find TMDb ID, title
-            # and year in the process for better matching later when processing artwork items
-            if artwork["media"] != "Collection":
-                media_type, tmdb_id, title, year = globals.plex.movie_or_show(artwork.get('title'), artwork.get('year'))
-                if "Error" in media_type:
-                    update_log(instance, f"❌ {filename} • {zip_author} | Error searching Plex")
-                    # errored_files += 1
-                    callbacks.advance_task()
-                    callbacks.failed()
-                    continue
 
-                # If we got a result from movie_or_show, we use that media type and we update the identified media map because the movie_or_show method is more accurate
-                if media_type != "unavailable":
-                    artwork["media"] = media_type
-                    identified_media_map[artwork["title"]] = media_type
-
-                # If we got "unavailable" from movie_or_show and we've already identified that title as a certain media type from another file, we use that
-                elif artwork["title"] in identified_media_map:
-                    artwork["media"] = identified_media_map[artwork["title"]]
-
-                # Otherwise we set it to "unavailable"
-                # If we got "unavailable" from movie_or_show and we got "Unknown" from parse_title, we set it to "unavailable"
-                elif media_type == "unavailable" and artwork["media"] == "Unknown":
-                    artwork["media"] = media_type
-                # If we get here and none of fhe above conditions are met, we have kept whatever media_type was determined by parse_title
-
-                artwork["title"] = title if title and title != artwork.get('title') else artwork.get('title')
-                artwork["tmdb_id"] = tmdb_id
-                if artwork.get('year') is None and year is not None:
-                    artwork['year'] = year
-            if artwork['media'] == "TV Show":
-                if artwork['season'] is None:
-                    artwork['season'] = "Cover"
-                    artwork['file_type'] = "show_cover"
-                if artwork['season'] == "Cover" and check_image_orientation_func(artwork["path"]) == "landscape":
-                    artwork['season'] = "Backdrop"
-                    artwork['file_type'] = "background"
-            if artwork['media'] == "Movie":
-                if check_image_orientation_func(artwork["path"]) == "landscape":
-                    artwork['file_type'] = "background"
-                elif artwork['file_type'] == "square_art" or check_image_orientation_func(artwork["path"]) == "square":
-                    artwork['file_type'] = "square_art"
-                else:
-                    artwork['file_type'] = "movie_poster"
-            if artwork['media'] == "Collection":
-                if check_image_orientation_func(artwork["path"]) == "landscape":
-                    artwork['file_type'] = "background"
-                elif check_image_orientation_func(artwork["path"]) == "square":
-                    artwork['file_type'] = "square_art"
-            if artwork['media'] == "unavailable":
-                if check_image_orientation_func(artwork["path"]) == "landscape":
-                    artwork['file_type'] = "background"
-                elif check_image_orientation_func(artwork["path"]) == "square" or "OST" in artwork["path"]:
-                    artwork['file_type'] = "square_art"
-                elif artwork['file_type'] == "season_cover":
-                    artwork['media'] = "TV Show"
-                else:
-                    # If we get to this point, there is no way to determine if it's a TV show or Movie, so default to poster
-                    # However this won't pass any filters (becuase it's either "movie_poster" or "show_cover"), so this artwork won't be 
-                    # processed further if any filters are specified. It will only be processed if no filters are set.
-                    artwork['file_type'] = "poster"  
-
-            # Check for filters and exclusions
-            if not filters or artwork["file_type"] in filters:
-                debug_me(
-                    f"✅ Including {artwork["file_type"].replace('_', ' ')} "
-                    f"for '{artwork['title']}"
-                    + (f" ({artwork['year']})'" if artwork['year'] is not None else "")
-                    + (f", Season {artwork['season']}" if isinstance(artwork['season'], int) else "")
-                    + (f", Episode {artwork['episode']}" if isinstance(artwork['episode'], int) else "")
-                    + f". Type is {artwork['file_type']}."
-                )
-                file_list.append(artwork)
+            if artwork["media"] == MediaType.COLLECTION.value:
+                temp_key = (item_title,) # We key collections with a 1-tuple to differentiate them
             else:
-                debug_me(
-                    f"⏩ Skipping {artwork["file_type"].replace('_', ' ')} "
-                    f"for '{artwork['title']}"
-                    + (f" ({artwork['year']})'" if artwork['year'] is not None else "")
-                    + (f", Season {artwork['season']}" if isinstance(artwork['season'], int) else "")
-                    + (f", Episode {artwork['episode']}" if isinstance(artwork['episode'], int) else "")
-                    + f" based on filters. Type is {artwork['file_type']} and filters are {filters}."
-                )
-                filtered_files += 1
-            callbacks.advance_task()
+                temp_key = (item_title, item_year) # We key everythong else with a 2-tuple
+            temp_dict.setdefault(temp_key, []).append(artwork)
 
-    # Final clean-up in an effort to leave as few assets as possible unidentified
-    final_file_list = []
-    tv_sq_art = 0
-    for artwork in file_list:
-        # If the media type was not identified for a file but later we identified the title and
-        # added it to the identified_media_map, we go back and update all assets for that same title
-        if artwork["media"] == "unavailable" and artwork["title"] in identified_media_map:
-            artwork["media"] = identified_media_map[artwork["title"]]
-        # If the season and espisode are None but we identified it as a TV Show
-        # then this means the asset is a show cover
-        if artwork["season"] is None and artwork["episode"] is None and artwork["media"] == MediaType.TV_SHOW.value:
-            artwork["season"] = "Cover"
-            artwork["file_type"] = FileType.SHOW_COVER.value
-        # We tag the square_art assets sequentially in their "season" field so that
-        # the UploadProcessor can process the first one and decide what to do with the rest
-        if artwork["season"] == "SquareArt":
-            artwork["season"] = f"SquareArt_{tv_sq_art}"
-            tv_sq_art += 1
-        
-        final_file_list.append(artwork)
+    for temp_key in temp_dict:
+        if len(temp_key) == 1: # Collections are always identified by parse_title, so they don't need to be processed further
+            item_key = (temp_key[0], zip_author, zip_source) # Remove the media_type from the key
+            final_artwork[MediaType.COLLECTION.value][item_key], added, filtered = _filter_and_refine_artwork_list(
+                instance,
+                item_key,
+                temp_dict[temp_key],
+                filters,
+                callbacks,
+                zip_filename,
+                zip_author,
+                MediaType.COLLECTION.value
+            )
+            added_files += added
+            filtered_files += filtered
 
-    total_files = len(os.listdir(extract_dir))
+        else: # For each movie or TV show item we try to get the media type (if unknown) and TMDb ID
+            item_title = temp_key[0]
+            item_year = temp_key[1]
+            media_type, tmdb_id, title_plex, year_plex = globals.plex.movie_or_show(item_title, item_year)
 
-    sorted_data = sorted(final_file_list, key=sort_key_func)
+            if "Error" in media_type:
+                update_log(instance, f"❌ {item_title} • {zip_author} | Error searching Plex")
+                callbacks.advance_task(len(temp_dict[temp_key]))
+                callbacks.failed(len(temp_dict[temp_key]))
+                continue
 
-    final_artwork = {
-        "movies": {},
-        "tv_shows": {},
-        "collections": {},
-        "unavailable": {}
-    }
-    for artwork in sorted_data:
-        title = artwork.pop("title") or "unknown"
-        year = int(artwork.pop("year", None) or 0)
-        source = artwork.pop("source") or "unknown"
-        tmdb_id = int(artwork.pop("tmdb_id", None) or 0)
-        author = artwork.pop("author") or "unknown"
-        media_type = artwork.get("media") or "unknown"
+            new_item_title = title_plex if title_plex and title_plex != item_title else item_title
+            new_item_year = year_plex if year_plex and year_plex != item_year else item_year
+            item_key = (_strip_year(new_item_title), new_item_year, tmdb_id, zip_author, zip_source)
 
-        if media_type != "Collection":
-            item_key = (title, year, tmdb_id, author, source)
-            if media_type == "Movie":
-                final_artwork["movies"].setdefault(item_key, []).append(artwork)
-            elif media_type == "TV Show":
-                final_artwork["tv_shows"].setdefault(item_key, []).append(artwork)
-            elif media_type == "unavailable":
-                final_artwork["unavailable"].setdefault(item_key, []).append(artwork)
-        else:
-            item_key = (title, author, source)
-            final_artwork["collections"].setdefault(item_key, []).append(artwork)
+            final_artwork[media_type][item_key], added, filtered = _filter_and_refine_artwork_list(
+                instance,
+                item_key,
+                temp_dict[temp_key],
+                filters,
+                callbacks,
+                zip_filename,
+                zip_author,
+                media_type,
+            )
+            added_files += added
+            filtered_files += filtered
+    
+    total_files = added_files + filtered_files + callbacks.failed_counter[0]
 
-
-    # debug_me(f"❌ Encountered {errored_files} error{_plural(errored_files)} parsing filenames")
     if callbacks.failed_counter[0] > 0:
         debug_me(f"❌ Encountered {callbacks.failed_counter[0]} error{_plural(callbacks.failed_counter[0])} parsing filenames")
     if filtered_files > 0:
         debug_me(f"⏩ Skipped {filtered_files} asset{_plural(filtered_files)} out of {total_files} based on filters).")
-    debug_me(f"✅ Included {len(sorted_data)} asset{_plural(len(sorted_data))}:")
-    # debug_me(sorted_data)
-    print("~"*200)
+    debug_me(f"✅ Included {added_files} asset{_plural(added_files)}:")
+    debug_me("~"*200)
     debug_me(final_artwork)
-    print("~"*200)
+    debug_me("~"*200)
 
     return final_artwork, filtered_files, zip_title, zip_author, zip_source
 
+def _strip_year(title: str) -> str:
+    return re.sub(r"\s*\(\d{4}\)", "", title).strip()
 
+def _filter_and_refine_artwork_list(
+        instance: Instance,
+        key: tuple,
+        artwork_list: list[dict],
+        filters: list[str],
+        callbacks: ProcessingCallbacks,
+        filename: str = None,
+        author: str = None,
+        media_type: str = None,
+    ) -> tuple[list[dict], int, int]:
+    
+    filtered_list = []
+    title = key[0]
+    year = key[1] if len(key) == 5 else None
+    filtered = 0
+    added = 0
+
+    for artwork in artwork_list:
+        file_type = artwork["file_type"]
+        if media_type == MediaType.TV_SHOW.value:
+            if artwork["season"] is None:
+                artwork["season"] = SEASON_LABEL_MAP.get(file_type)
+                if file_type == FileType.POSTER.value:
+                    artwork["file_type"] = FileType.SHOW_COVER.value
+            from processors.upload_processor import is_numeric
+            if is_numeric(artwork["season"]) and artwork["episode"] is None:
+                artwork["episode"] = EPISODE_LABEL_MAP.get(file_type)
+        elif media_type == MediaType.MOVIE.value and file_type == FileType.POSTER.value:
+            artwork["file_type"] = FileType.MOVIE_POSTER.value
+        elif media_type == MediaType.COLLECTION.value and file_type == FileType.POSTER.value:
+            artwork["file_type"] = FileType.COLLECTION_POSTER.value
+        file_type = artwork["file_type"]
+        
+        if file_type not in DEFAULT_MEDIUX_FILTERS + [FileType.POSTER.value]:
+            update_log(instance, f"⚠️ {filename} • {author} | Skipping unsupported asset type '{file_type}'")
+            callbacks.advance_task()
+            callbacks.failed()
+            continue
+        if not filters or file_type in filters:
+            debug_me(
+                f"✅ Including {file_type.replace('_', ' ')} "
+                f"for '{title}"
+                + (f" ({year})'" if year is not None else "")
+                + (f", Season {artwork['season']}" if isinstance(artwork['season'], int) else "")
+                + (f", Episode {artwork['episode']}" if isinstance(artwork['episode'], int) else "")
+                + f". Type is {file_type}."
+            )
+            filtered_list.append(artwork)
+            added += 1
+        else:
+            debug_me(
+                f"⏩ Skipping {file_type.replace('_', ' ')} "
+                f"for '{title}"
+                + (f" ({year})'" if year is not None else "")
+                + (f", Season {artwork['season']}" if isinstance(artwork['season'], int) else "")
+                + (f", Episode {artwork['episode']}" if isinstance(artwork['episode'], int) else "")
+                + f" based on filters. Type is {file_type} and filters are {filters}."
+            )
+            filtered += 1
+        callbacks.advance_task()
+    return filtered_list, added, filtered
+    
 def start_web_server(web_app, web_host: str, web_port: int, debug: bool = False):
     """
     Start the Flask web server.
