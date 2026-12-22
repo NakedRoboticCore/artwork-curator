@@ -55,8 +55,6 @@ def upload(tmp_path, monkeypatch):
             None,
             {"set.zip": {"temp_path": str(source)}},
             web_routes.re.compile(r".*"),
-            lambda path: "portrait",
-            lambda artwork: 0,
         )
 
     return run, created

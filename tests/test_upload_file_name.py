@@ -205,15 +205,32 @@ def test_a_rejected_name_leaves_another_running_upload_counted(upload, monkeypat
 @pytest.mark.unit
 def test_a_plain_name_is_unpacked_and_processed(upload):
     archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w") as zip_file:
-        zip_file.writestr("source.txt", "Title: A Set\nAuthor: someone\n")
+    with zipfile.ZipFile(archive, "w"):
+        pass
 
-    upload("set.zip", archive.getvalue())
+    upload("My Show (2024) [someone].zip", archive.getvalue())
 
-    assert upload.processed == ["A Set"]
+    assert upload.processed == ["My Show (2024)"]
     assert _left_behind(upload.temp_root) == []
     assert app_globals.scrapes_running == 0
     assert not _was_reported_as_an_error(upload.messages)
+
+
+@pytest.mark.unit
+def test_a_legacy_zip_with_source_txt_is_rejected_and_stops_the_upload(upload):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zip_file:
+        zip_file.writestr("source.txt", b"Title: \xff\xfe\n")
+
+    upload("set.zip", archive.getvalue())
+
+    assert _left_behind(upload.temp_root) == []
+    assert app_globals.scrapes_running == 0
+    assert any(
+        kind == "log" and "Legacy Mediux ZIP files are no longer supported" in msg
+        for kind, msg, _ in upload.messages
+    )
+    assert upload.processed == []
 
 
 @pytest.mark.unit
@@ -227,16 +244,3 @@ def test_a_name_too_long_for_the_filesystem_is_reported_and_stops_the_upload(upl
     assert _was_reported_as_an_error(upload.messages)
     assert upload.processed == []
 
-
-@pytest.mark.unit
-def test_a_zip_whose_source_txt_is_not_utf8_is_reported_and_stops_the_upload(upload):
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w") as zip_file:
-        zip_file.writestr("source.txt", b"Title: \xff\xfe\n")
-
-    upload("set.zip", archive.getvalue())
-
-    assert _left_behind(upload.temp_root) == []
-    assert app_globals.scrapes_running == 0
-    assert _was_reported_as_an_error(upload.messages)
-    assert upload.processed == []
