@@ -294,7 +294,11 @@ class PlexConnector:
                 if any(holds(tuple(get_path_parts(part.file)))
                        for media in item.media for part in media.parts if part.file)]
 
-    def movie_or_show(self, title:str, year:Optional[int] = None) -> Tuple[Optional[str], Optional[int], Optional[str], Optional[int]]:
+    def movie_or_show(
+        self, title:str,
+        year:Optional[int] = None,
+        kind: Literal[MediaType.TV_SHOW, MediaType.MOVIE] = None
+    ) -> Tuple[Optional[str], Optional[int], Optional[str], Optional[int]]:
         """
         Looks up a title in the Plex libraries.
 
@@ -323,7 +327,7 @@ class PlexConnector:
             debug_me(f"Error building Plex lookup index: {str(e)}")
             return "Error", None, None, None
 
-        status, match = self._index.lookup(title, year)
+        status, match = self._index.lookup(title, year, kind=kind)
         if status == "matched":
             media_type = match.get("type")
             tmdb_id = match.get("tmdb_id")

@@ -1836,8 +1836,6 @@ def extract_and_list_zip(
         
         # notify_web(instance, "progress_bar", { "percent": 0, "message": "Parsing...", "bar_type": "main", "bar_speed": "fast" })
         globals.main_bar["active"] = False
-       
-        identified_media_map = {}
 
         # Legacy Mediux ZIP files contain a source.txt file with metadata, we reject them
         legacy_metadata_file = next((z for z in zip_ref.infolist() if os.path.basename(z.filename) == "source.txt"), None)
@@ -1885,12 +1883,6 @@ def extract_and_list_zip(
             artwork.pop("title", None)
             item_year = plex_year if plex_year else artwork.get("year")
             artwork.pop("year", None)
-            
-            # We start building a {Title: Media} map with the media type (Movie, TV, Collection) correctly parsed by parse_title
-            if artwork["media"] != "Unknown" and item_title not in identified_media_map:
-                identified_media_map[item_title] = artwork["media"]
-            elif artwork["media"] == "Unknown" and item_title in identified_media_map:
-                artwork["media"] = identified_media_map[item_title]
 
             # Add additional metadata
             artwork["path"] = full_path
@@ -1920,9 +1912,9 @@ def extract_and_list_zip(
             filtered_files += filtered
 
         else: # For each movie or TV show item we try to get the media type (if unknown) and TMDb ID
-            item_title = temp_key[0]
-            item_year = temp_key[1]
-            media_type, tmdb_id, title_plex, year_plex = globals.plex.movie_or_show(item_title, item_year)
+            item_title, item_year = temp_key
+            media_type_hint = MediaType.TV_SHOW.value if any(a["media"] == MediaType.TV_SHOW.value for a in temp_dict[temp_key]) else None
+            media_type, tmdb_id, title_plex, year_plex = globals.plex.movie_or_show(item_title, item_year, kind=media_type_hint)
 
             if "Error" in media_type:
                 update_log(instance, f"❌ {item_title} • {zip_author} | Error searching Plex")

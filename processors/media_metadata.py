@@ -40,8 +40,6 @@ def parse_movie(movie_title):
         return None, None
 
 
-import re
-
 def parse_title(title: str):
     # Strip any trailing spaces before the extension
     title = re.sub(r"\s+\.", ".", title).strip()
