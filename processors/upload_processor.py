@@ -531,7 +531,7 @@ class UploadProcessor:
                             # This is a season cover
                             if is_season_available or (self.staging and season != "Specials"):
                                 self.callbacks.debug(f"Staging is {'enabled' if self.staging else 'disabled'}")
-                                if artwork['episode'] == "Cover":
+                                if artwork['episode'] in ("Cover", None):
                                     file_name = f"Season{artwork['season']:02}"
                                     if artwork['season'] == 0 and globals.config.plex_local_assets:
                                         file_name = "season-specials-poster"

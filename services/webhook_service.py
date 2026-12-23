@@ -640,5 +640,5 @@ class WebhookService:
         }
         if artwork_type in (FileType.SHOW_COVER.value, FileType.SEASON_COVER.value):
             artwork["season"] = "Cover" if artwork_type == FileType.SHOW_COVER.value else season
-            artwork["episode"] = None
+            artwork["episode"] = "Cover" if artwork_type == FileType.SEASON_COVER.value else None
         return artwork

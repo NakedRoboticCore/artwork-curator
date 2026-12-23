@@ -587,7 +587,7 @@ class ThePosterDBScraper:
                         self.tv_artwork.setdefault(cached_show_key, []).append({
                             "url": poster_url,
                             "season": season,
-                            "episode": None,
+                            "episode": "Cover" if media_type == FileType.SEASON_COVER.value else None,
                             "id": poster_id,
                             "file_type": file_type
                         })
