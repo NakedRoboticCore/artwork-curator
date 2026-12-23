@@ -541,6 +541,11 @@ function getScrapeState() {
     socket.emit("get_scrape_state", { instance_id: instanceId })
 }
 function scrapeState(running, type) {
+        
+    const scrapeOptions = document.querySelectorAll('input[id^="option-"]');
+    const scrapeFilters = document.querySelectorAll('input[id^="filter-"]');
+    const uploadOptions = document.querySelectorAll('input[id^="upload-option-"]');
+    const uploadFilters = document.querySelectorAll('input[id^="upload-filter-"]');
 
     let cancelBtnId = ""
     let tabId = ""
@@ -550,13 +555,30 @@ function scrapeState(running, type) {
         tabId = "bulk-import-tab";
         btnId = "bulk_button";
     } else if (type == "scrape") {
+        scrapeOptions.forEach(checkbox => {
+            checkbox.disabled = running;
+        });
+        scrapeFilters.forEach(checkbox => {
+            checkbox.disabled = running;
+        });
+        disableElement(["year", "scrape_url", "scraper-filters-global"], running);
+
         cancelBtnId = "scrape-cancel";
         tabId = "scraper-tab";
         btnId = "scrape_button";
     } else if (type == "upload") {
+        uploadOptions.forEach(checkbox => {
+            checkbox.disabled = running;
+        });
+        uploadFilters.forEach(checkbox => {
+            checkbox.disabled = running;
+        })
+        disableElement(["plex_year", "plex_title", "upload-filters-global"], running);
+
         cancelBtnId = "upload-cancel";
         tabId = "uploader-tab";
     }
+
     const cancelBtnElement = document.getElementById(cancelBtnId);
     const tabElement = document.getElementById(tabId).querySelector("i");
     const btnElement = document.getElementById(btnId);
@@ -565,10 +587,10 @@ function scrapeState(running, type) {
     cancelBtnElement.classList.toggle("d-none", !running);
 
     // Shows or hides the spinner on the appropriate tab
-    // and disables or enables the file drop area
+    // and disables or enables the file drop area and the scrape and bulk buttons
+    disableElement(["scrape_button", "bulk_button"], running);
+    dropArea.classList.toggle("disabled", running);
     if (running) {
-        disableElement(["scrape_url", "scrape_button", "bulk_button"], true);
-        dropArea.classList.add("disabled");
 
         if (!tabElement.dataset.originalIcon) {
             tabElement.dataset.originalIcon = tabElement.className;
@@ -581,8 +603,6 @@ function scrapeState(running, type) {
             btnElement.querySelector("i").className = "spinner-border spinner-border-sm";
         }
     } else {
-        disableElement(["scrape_url", "scrape_button", "bulk_button"], false);
-        dropArea.classList.remove("disabled");
 
         tabElement.className = tabElement.dataset.originalIcon || "bi bi-gear";
         if (btnElement) {
@@ -3197,8 +3217,25 @@ dropArea.addEventListener("click", () => {
 
 function uploadFile(file) {
 
+    // Collect checked input fields with ids starting with "upload-option-"
+    // as soon as the upload begins
+    let options = [];
+    document.querySelectorAll('[id^="upload-option-"]:checked').forEach(checkbox => {
+        options.push(checkbox.value);
+    });   
+    
+    // Collect checked checkboxes with ids starting with "upload-filter-"
+    let filters = [];
+    if (!document.getElementById("upload-filters-global").checked) {
+        document.querySelectorAll('[id^=upload-filter-]:checked').forEach(checkbox => {
+            filters.push(checkbox.value);
+        });
+    }
+    
+    const plex_year = document.getElementById("plex_year").value;
+    const plex_title = document.getElementById("plex_title").value;
+    
     const reader = new FileReader();
-
     let offset = 0;
     let isAborted = false;
 
@@ -3224,23 +3261,6 @@ function uploadFile(file) {
 
             if (offset >= arrayBuffer.byteLength) {
                 console.log("All chunks sent, emitting upload_complete event.");
-
-                // Collect checked input fields with ids starting with "upload-option-"
-                let options = [];
-                document.querySelectorAll('[id^="upload-option-"]:checked').forEach(checkbox => {
-                    options.push(checkbox.value);
-                });   
-                
-                // Collect checked checkboxes with ids starting with "upload-filter-"
-                let filters = [];
-                if (!document.getElementById("upload-filters-global").checked) {
-                    document.querySelectorAll('[id^=upload-filter-]:checked').forEach(checkbox => {
-                        filters.push(checkbox.value);
-                    });
-                }
-
-                const plex_year = document.getElementById("plex_year").value;
-                const plex_title = document.getElementById("plex_title").value;
 
                 socket.emit("upload_complete", {
                     instance_id: instanceId,
