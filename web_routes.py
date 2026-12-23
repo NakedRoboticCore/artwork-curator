@@ -1907,7 +1907,7 @@ def extract_and_list_zip(
     for temp_key in temp_dict:
         if len(temp_key) == 1: # Collections are always identified by parse_title, so they don't need to be processed further
             item_key = (temp_key[0], zip_author, zip_source)
-            final_artwork[MediaType.COLLECTION.value][item_key], added, filtered = _filter_and_refine_artwork_list(
+            items, added, filtered = _filter_and_refine_artwork_list(
                 instance,
                 item_key,
                 temp_dict[temp_key],
@@ -1917,6 +1917,7 @@ def extract_and_list_zip(
                 zip_author,
                 MediaType.COLLECTION.value
             )
+            final_artwork[MediaType.COLLECTION.value].setdefault(item_key, []).extend(items)
             added_files += added
             filtered_files += filtered
 
@@ -1935,7 +1936,7 @@ def extract_and_list_zip(
             new_item_year = year_plex if year_plex and year_plex != item_year else item_year
             item_key = (_strip_year(new_item_title), new_item_year, tmdb_id, zip_author, zip_source)
 
-            final_artwork[media_type][item_key], added, filtered = _filter_and_refine_artwork_list(
+            items, added, filtered = _filter_and_refine_artwork_list(
                 instance,
                 item_key,
                 temp_dict[temp_key],
@@ -1945,6 +1946,7 @@ def extract_and_list_zip(
                 zip_author,
                 media_type,
             )
+            final_artwork[media_type].setdefault(item_key, []).extend(items)
             added_files += added
             filtered_files += filtered
     
