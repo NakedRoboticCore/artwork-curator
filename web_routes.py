@@ -1652,6 +1652,15 @@ def save_uploaded_file(
 
         debug_me(f"Saved ZIP file: {temp_zip_path}")
 
+        # The front-end sends plex_year as a string; convert it to int (or None) here
+        # so year matching in library_index/lookup compares int to int
+        try:
+            plex_year = int(str(plex_year).strip())
+        except (TypeError, ValueError):
+            plex_year = None
+        if plex_year is not None and plex_year <= 0:
+            plex_year = None
+
         update_log(instance, f"📦 {os.path.basename(temp_zip_path)} • Extracting ZIP file and parsing files...")
         try:
             artwork_dict, skipped, zip_title, zip_author, zip_source = extract_and_list_zip(
@@ -1897,7 +1906,7 @@ def extract_and_list_zip(
 
     for temp_key in temp_dict:
         if len(temp_key) == 1: # Collections are always identified by parse_title, so they don't need to be processed further
-            item_key = (temp_key[0], zip_author, zip_source) # Remove the media_type from the key
+            item_key = (temp_key[0], zip_author, zip_source)
             final_artwork[MediaType.COLLECTION.value][item_key], added, filtered = _filter_and_refine_artwork_list(
                 instance,
                 item_key,
