@@ -3535,6 +3535,7 @@ socket.on("upload_complete", function (data) {
                         time: data.time,
                         interval_value: data.interval_value,
                         interval_unit: data.interval_unit,
+                        last_run: data.last_run,
                         next_run: data.next_run,
                         last_run_status: data.last_run_status
                     });
