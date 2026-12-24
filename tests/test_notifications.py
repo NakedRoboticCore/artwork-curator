@@ -6,6 +6,7 @@ Covers:
   conservative enough that an upgrade does not start sending more than before.
 - normalize_notification_channels(), used both by Config.load() and by the web save route.
 - utils.notifications.send_notification() only notifying channels subscribed to the given event.
+- The log naming a channel by its URL's scheme, because the rest of the URL holds a credential.
 """
 
 import uuid
@@ -14,12 +15,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import core.globals as globals
+import utils.notifications as notifications
 from artwork_curator import process_bulk_file_on_schedule, process_bulk_import_from_ui, run_bulk_import_scrape_in_thread
 from core.config import Config, normalize_notification_channels
 from core.constants import DEFAULT_NOTIFICATION_EVENTS
 from core.enums import NotificationEvent
 from models.instance import Instance
-from utils.notifications import send_notification
+from utils.notifications import log_to_file, send_notification
 
 
 # A run counts as scheduled when it carries a schedule id. The value itself is
@@ -140,6 +142,42 @@ def test_send_notification_skips_all_channels_when_none_are_subscribed():
         mock_notify_service_cls.assert_not_called()
     finally:
         globals.config = None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("debug", [False, True], ids=["debug-off", "debug-on"])
+@pytest.mark.parametrize("sent, wording", [(True, "sent successfully"), (False, "failed to send")])
+@pytest.mark.parametrize("url, named", [
+    ("discord://1234/chan-key", "discord://***"),
+    ("mailto://quokka:chan-key@mail.invalid", "mailto://***"),
+    ("https://hooks.invalid/chan-key", "https://***"),
+    ("46elks://quokka:chan-key@sms.invalid", "46elks://***"),
+    ("Discord://1234/chan-key", "Discord://***"),
+    ("1234/chan-key", "***"),
+    ("discord:/1234/chan-key?avatar_url=https://art.invalid", "***"),
+    ({"schema": "json", "host": "hooks.invalid", "password": "chan-key"}, "***"),
+])
+def test_a_run_notification_logs_the_scheme_and_no_credential(
+    url, named, sent, wording, debug, tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(notifications, "DEFAULT_LOG_PATH", str(tmp_path))
+    monkeypatch.setattr("apprise.Apprise.notify", lambda self, **kwargs: sent)
+    monkeypatch.setattr(globals, "debug", debug)
+    monkeypatch.setattr(globals, "config", MagicMock(apprise_urls=[{"url": url, "events": []}]))
+    web_socket = MagicMock()
+    monkeypatch.setattr(globals, "web_socket", web_socket)
+    monkeypatch.setattr(globals.run_log, "path", None, raising=False)
+    log_file = log_to_file("bulk.txt")
+
+    send_notification(Instance("abc", "web"), "Run completed")
+
+    with open(log_file, encoding="utf-8") as run_log:
+        written = run_log.read()
+    printed = capsys.readouterr().out
+    emitted = str(web_socket.emit.call_args_list)
+    for output in (written, printed, emitted):
+        assert "chan-key" not in output
+        assert f"{wording} for URL: {named}" in output
 
 
 @pytest.mark.unit

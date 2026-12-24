@@ -1183,7 +1183,7 @@ if __name__ == "__main__":
             print(f"{e}\n")
             print("Please check your config.json settings:")
             print(f"  - base_url: {config.base_url}")
-            print(f"  - token: {config.token[:10]}..." if config.token else "  - token: (not set)")
+            print("  - token: (set)" if config.token else "  - token: (not set)")
             print("\nEnsure your Plex server is running and accessible.")
             print("=" * 70)
             sys.exit(1)
