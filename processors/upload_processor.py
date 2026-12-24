@@ -140,6 +140,23 @@ class UploadProcessor:
         self._match_confirm_cache[cache_key] = matches
         return matches
 
+    def _apply_path_mapping(self, path: str) -> str:
+        """Translate a folder as Plex sees it into the same folder as Artwork Curator sees it."""
+        matches = []
+        for mapping in globals.config.path_mappings:
+            if not mapping.get("plex_path"):
+                continue
+            plex_path = normalize_path(mapping["plex_path"]).rstrip("/")
+            app_path = normalize_path(mapping.get("app_path", ""))
+            if path == plex_path or path.startswith(f"{plex_path}/"):
+                matches.append((plex_path, app_path))
+        if not matches:
+            return path
+        plex_path, app_path = max(matches, key=lambda match: len(match[0]))
+        self.callbacks.debug(f"Replacing {plex_path} for {app_path}")
+        rest = path[len(plex_path):]
+        return app_path.rstrip("/") + rest if rest else app_path
+
     def process_collection_artwork(
             self,
             item_key: Tuple,
@@ -278,11 +295,6 @@ class UploadProcessor:
 
         self.callbacks.debug(f"Found TMDb ID '{tmdb_id}' in {len(libraries)} librar{_plural(len(libraries), ending='ies')}.")
 
-        normalized_mappings = [{
-            "plex_path": normalize_path(mapping.get("plex_path", "")),
-            "app_path": normalize_path(mapping.get("app_path", ""))
-        } for mapping in globals.config.path_mappings] if globals.config.plex_local_assets else []
-
         for artwork in artwork_list:
             if globals.cancel_scrape:
                 break
@@ -318,13 +330,9 @@ class UploadProcessor:
                     saver.set_artwork(artwork)
 
                     if globals.config.plex_local_assets:
-                        remapped = False
-                        for mapping in normalized_mappings:
-                            if mapping["plex_path"] in movie_path:
-                                self.callbacks.debug(f"Replacing {mapping["plex_path"]} for {mapping["app_path"]}")
-                                original_path = movie_path
-                                movie_path = movie_path.replace(mapping["plex_path"], mapping["app_path"])
-                                remapped = True
+                        original_path = movie_path
+                        movie_path = self._apply_path_mapping(original_path)
+                        remapped = movie_path != original_path
 
                         if not os.path.exists(movie_path):
                             self.callbacks.debug(f"ERROR: Path '{movie_path}' does not exist")
@@ -417,11 +425,6 @@ class UploadProcessor:
 
         self.callbacks.debug(f"Found TMDb ID '{tmdb_id}' in {len(libraries)} librar{_plural(len(libraries), ending='ies')}.")
 
-        normalized_mappings = [{
-            "plex_path": normalize_path(mapping.get("plex_path", "")),
-            "app_path": normalize_path(mapping.get("app_path", "")),
-        } for mapping in globals.config.path_mappings] if globals.config.plex_local_assets else []
-
         # Cache per-library Plex metadata once so we don't re-fetch seasons/episodes/paths on every asset
         library_cache: dict[str, dict] = {}
         for tv_show, library in zip(tv_show_items, libraries):
@@ -495,7 +498,6 @@ class UploadProcessor:
                 asset_folder = cached["asset_folder"]
                 show_path = cached["show_path"]
                 final_path = show_path
-                item_path = show_path
 
                 try:
                     if isinstance(artwork['season'], str):
@@ -600,16 +602,13 @@ class UploadProcessor:
                     saver.set_artwork(artwork)
 
                     if globals.config.plex_local_assets and upload_target:
-                        remapped = False
-                        for mapping in normalized_mappings:
-                            if mapping["plex_path"] in final_path:
-                                self.callbacks.debug(f"Replacing {mapping["plex_path"]} for {mapping["app_path"]}")
-                                final_path = final_path.replace(mapping["plex_path"], mapping["app_path"])
-                                remapped = True
+                        original_path = final_path
+                        final_path = self._apply_path_mapping(original_path)
+                        remapped = final_path != original_path
 
                         if not os.path.exists(final_path):
                             self.callbacks.debug(f"ERROR: Path '{final_path}' does not exist")
-                            result = f"❌ {desc} | Error saving asset: {final_path} {f'({os.path.dirname(item_path)}) ' if remapped else ''}does not exist"
+                            result = f"❌ {desc} | Error saving asset: {final_path} {f'({original_path}) ' if remapped else ''}does not exist"
                             self.callbacks.log(message=result)
                             self.callbacks.record_result(result=result, count_asset=False, library=library)
                             continue
