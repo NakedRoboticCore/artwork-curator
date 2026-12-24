@@ -8,6 +8,7 @@ import artwork_curator
 import core.globals as app_globals
 import web_routes
 from models.instance import Instance
+from plex.plex_connector import PlexConnector
 
 
 @pytest.fixture
@@ -20,6 +21,8 @@ def upload_spy(tmp_path, monkeypatch):
     monkeypatch.setattr(web_routes, "notify_web", lambda *args, **kwargs: None)
     monkeypatch.setattr(app_globals, "cancel_scrape", False)
     monkeypatch.setattr(app_globals, "scrapes_running", 1)
+    monkeypatch.setattr(app_globals, "plex", PlexConnector())
+    monkeypatch.setattr(PlexConnector, "ensure_libraries", lambda self: True)
 
     orig_reject = web_routes.reject_upload
 

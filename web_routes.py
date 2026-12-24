@@ -441,7 +441,9 @@ def setup_routes(web_app, config: Config):
             return {"status": "test ok"}, 200
         if event is None:
             return {"status": "ignored"}, 200
-        if globals.plex is None or not globals.plex.has_libraries():
+        # The run resolves any library still missing, so only an import that arrives with none held
+        # waits for Plex here
+        if globals.plex is None or not (globals.plex.has_libraries() or globals.plex.ensure_libraries()):
             update_log(Instance(broadcast=True), "⛔ Webhook received but Plex libraries are not configured")
             return {"status": "plex not configured"}, 503
 
@@ -1045,8 +1047,8 @@ def setup_socket_handlers(
                 else:
                     config_changed = config_changed or new_config_dict[key] != current_config_dict[key]
 
-            # If the new configuration is the same, return
-            if not config_changed and not password_change:
+            # Saving the same settings again is how a user retries a reconnect that failed
+            if not config_changed and not password_change and globals.plex.holds_configured_libraries(globals.config):
                 update_status(instance, "No configuration change detected", "info", False, False, "info-circle")
                 notify_web(instance, "toggle_config_buttons")
                 return
@@ -1653,6 +1655,18 @@ def save_uploaded_file(
         debug_me(f"Moved {file_name} to temporary path: {temp_zip_folder}")
 
         debug_me(f"Saved ZIP file: {temp_zip_path}")
+
+        if not globals.plex.ensure_libraries():
+            RunHistory().add_run(
+                run_type=RunType.UPLOAD.value,
+                label=globals.upload_run_metadata.get("run_label", "unknown"),
+                started_at=globals.upload_run_metadata.get("start_time", datetime.now(timezone.utc).isoformat()),
+                ended_at=datetime.now(timezone.utc).isoformat(),
+                trigger=RunTrigger.MANUAL.value,
+                outcome=RunOutcome.FAILED.value
+            )
+            reject_upload(instance, file_name, "no Plex library could be resolved")
+            return
 
         # The front-end sends plex_year as a string; convert it to int (or None) here
         # so year matching in library_index/lookup compares int to int

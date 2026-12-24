@@ -16,7 +16,7 @@ from typing import FrozenSet, List, Optional, Tuple, Union
 from core import globals
 from core.constants import WEBHOOK_RETRY_DELAYS, IMAGE_EXTENSIONS, KOMETA_OVERLAY_LABEL
 from core.enums import ScraperSource, RunType, RunTrigger, RunOutcome, WebhookSource, FileType, MediaType
-from core.exceptions import MovieNotFound, ShowNotFound
+from core.exceptions import MovieNotFound, PlexConnectorException, ShowNotFound
 from models.callbacks import ProcessingCallbacks
 from models.instance import Instance
 from models.options import Options
@@ -47,6 +47,11 @@ def _debug(message: str, context: Optional[str] = None) -> None:
             del frame
     from utils.notifications import debug_me
     debug_me(message, context)
+
+def _require_libraries() -> None:
+    """Resolves any Plex library still missing, and stops the run when none is held."""
+    if not globals.plex.ensure_libraries():
+        raise PlexConnectorException("No Plex library could be resolved. Please check the Plex settings.")
 
 def _clean_title(title: str) -> str:
     """Removes year in parenthesis from title"""
@@ -301,7 +306,7 @@ class WebhookService:
             
             # Kometa staged asset pipeline (staged assets only apply to TV Show season covers and episode title cards)
             if artwork is None and globals.config.save_to_kometa and globals.config.kometa_auto_run and (event.kind == "tv" or event.is_upgrade):
-                globals.plex.connect()
+                _require_libraries()
                 # Check if there are staged Kometa assets to apply
                 asset_map, not_ready = self._resolve_staged_artwork(event)
                 if not asset_map and not_ready:
@@ -338,7 +343,7 @@ class WebhookService:
                     self._finish(event, key, started_at, tally, RunOutcome.SKIPPED.value)
                     return
                 _log(f"📥 Webhook • {event.label} | {event.source.title()} import")
-            globals.plex.connect()
+            _require_libraries()
             processor = UploadProcessor(globals.plex, tally)
             processor.set_options(Options())
             # allow_artist_updates is a scheduled-scrape concern and must never apply here.
