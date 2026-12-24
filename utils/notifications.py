@@ -5,7 +5,7 @@ from core import globals
 from pprint import pprint
 from models.instance import Instance
 from core.constants import BOOTSTRAP_COLORS, ANSI_RESET, ANSI_BOLD, DEFAULT_LOG_PATH, URL_SOURCE_MAP, URL_TYPE_MAP
-from services.notify_service import NotifyService
+from services.notify_service import NotifyService, redact_channel_url
 
 # For backwards compatibility
 bootstrap_colors = BOOTSTRAP_COLORS
@@ -173,11 +173,11 @@ def send_notification(instance: Instance, message: str, event: str = None) -> No
                 notifier.add_url(url)
                 url_success = notifier.send_notification("Artwork Curator", message)
                 if url_success:
-                    debug_me(f"📢 Notification sent successfully for URL: {url}")
-                    update_log(instance, f"📢 Notification sent successfully for URL: {url}")
+                    debug_me(f"📢 Notification sent successfully for URL: {redact_channel_url(url)}")
+                    update_log(instance, f"📢 Notification sent successfully for URL: {redact_channel_url(url)}")
                 else:
-                    debug_me(f"⚠️ Notification failed to send for URL: {url}")
-                    update_log(instance, f"⚠️ Notification failed to send for URL: {url}")
+                    debug_me(f"⚠️ Notification failed to send for URL: {redact_channel_url(url)}")
+                    update_log(instance, f"⚠️ Notification failed to send for URL: {redact_channel_url(url)}")
                 notify_success = notify_success and url_success
                 notifier.clear_urls()
             if len(urls) > 1:

@@ -21,7 +21,7 @@ from flask_socketio import SocketIO
 from requests_oauthlib import OAuth2Session
 from functools import wraps
 from core import globals
-from services.notify_service import NotifyService
+from services.notify_service import NotifyService, redact_channel_url
 from utils.utils import calculate_file_md5, get_host_path, is_docker_socket_available, _plural
 from models.instance import Instance
 from models.bulk_schedule import BulkSchedule
@@ -268,7 +268,7 @@ def setup_routes(web_app, config: Config):
 
             query_str = request.query_string.decode("utf-8")
             auth_response_url = f"{redirect_uri}?{query_str}" if query_str else redirect_uri
-            debug_me(f"Constructing auth response URL as {auth_response_url}")
+            debug_me(f"Constructing auth response URL from {redirect_uri}")
             oauth.fetch_token(
                 token_url=token_endpoint,
                 authorization_response=auth_response_url,
@@ -632,7 +632,8 @@ def setup_socket_handlers(
         update_scheduled_jobs()
         update_log(instance, "🔄 Configuration loaded")
         # The config holds the Plex token and every secret, so it goes to the asking socket alone
-        notify_web(instance, "load_config", {"config": vars(config)}, to=request.sid)
+        # and silent keeps it out of the debug log
+        notify_web(instance, "load_config", {"config": vars(config)}, silent=True, to=request.sid)
 
     @globals.web_socket.on("load_bulk_filelist")
     def load_bulk_filelist(data):
@@ -936,18 +937,18 @@ def setup_socket_handlers(
         failed = 0
         for url in urls:
             test_notification.add_url(url)
-            debug_me(f"Sending test notification to '{url}'")
+            debug_me(f"Sending test notification to '{redact_channel_url(url)}'")
             url_success = test_notification.send_notification(notification_title, notification_message)
             success = success and url_success
             if url_success:
-                debug_me(f"📢 Test notification sent successfully to '{url}'")
-                update_log(instance, f"📢 Test notification sent successfully to '{url}'")
+                debug_me(f"📢 Test notification sent successfully to '{redact_channel_url(url)}'")
+                update_log(instance, f"📢 Test notification sent successfully to '{redact_channel_url(url)}'")
                 if len(urls) == 1:
                     update_status(instance, f"Test notification sent successfully", "success", False, False, "check2-circle")
             else:
                 failed += 1
-                debug_me(f"❌ Test notification failed to send to '{url}'.")
-                update_log(instance, f"❌ Test notification failed to send to '{url}'")
+                debug_me(f"❌ Test notification failed to send to '{redact_channel_url(url)}'.")
+                update_log(instance, f"❌ Test notification failed to send to '{redact_channel_url(url)}'")
                 if len(urls) == 1:
                     update_status(instance, f"Test notification failed to send", "danger", False, False, "x-circle")
             test_notification.clear_urls()
@@ -972,7 +973,7 @@ def setup_socket_handlers(
         auth_enabled = getattr(globals.config, "auth_enabled", False) or getattr(globals.config, "oidc_enabled", False)
         username = session.get("username", None)
         auth_type = session.get("auth_type", None)
-        debug_me(session)
+        debug_me(f"Reporting login status: username '{username}', login type '{auth_type}'")
 
         notify_web(
             instance=instance,
@@ -1096,8 +1097,9 @@ def setup_socket_handlers(
                 )
                 return
             
-            notify_web(instance, "save_config", {"saved": True, "config": vars(config)})
-            notify_web(instance, "update_ui", {"config": vars(config)})
+            # Both events hold the whole config, so silent keeps them out of the debug log
+            notify_web(instance, "save_config", {"saved": True, "config": vars(config)}, silent=True)
+            notify_web(instance, "update_ui", {"config": vars(config)}, silent=True)
 
         except Exception as config_error:
             update_status(instance, str(config_error), color=StatusColor.WARNING.value)
