@@ -14,6 +14,7 @@ import artwork_curator
 import core.globals as app_globals
 import web_routes
 from models.instance import Instance
+from plex.plex_connector import PlexConnector
 
 
 @pytest.fixture
@@ -34,6 +35,8 @@ def upload(tmp_path, monkeypatch):
     monkeypatch.setattr(web_routes, "RunHistory", lambda: _NullRunHistory())
     monkeypatch.setattr(app_globals, "cancel_scrape", False)
     monkeypatch.setattr(app_globals, "scrapes_running", 1)
+    monkeypatch.setattr(app_globals, "plex", PlexConnector())
+    monkeypatch.setattr(PlexConnector, "ensure_libraries", lambda self: True)
 
     def extract(instance, zip_path, extract_dir, *args, **kwargs):
         with open(os.path.join(extract_dir, "poster.jpg"), "wb") as extracted:

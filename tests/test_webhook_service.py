@@ -530,7 +530,7 @@ def edition_library(monkeypatch, tmp_path, index, history):
     monkeypatch.setattr(app_globals, "config", config)
     monkeypatch.setattr(upload_processor_module.Config, "load", lambda self: None)
 
-    connector = PlexConnector()
+    connector = PlexConnector(config.base_url, config.token)
     connector.plex = object()
     connector.movie_libraries = [_MovieSection([edition, plain])]
     monkeypatch.setattr(connector, "connect", lambda: None)

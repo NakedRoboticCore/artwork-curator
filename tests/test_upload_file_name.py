@@ -23,6 +23,7 @@ import pytest
 import artwork_curator
 import core.globals as app_globals
 import web_routes
+from plex.plex_connector import PlexConnector
 
 
 class _StubSocket:
@@ -56,6 +57,8 @@ def upload(tmp_path, monkeypatch):
 
     socket = _StubSocket()
     monkeypatch.setattr(app_globals, "web_socket", socket)
+    monkeypatch.setattr(app_globals, "plex", PlexConnector())
+    monkeypatch.setattr(PlexConnector, "ensure_libraries", lambda self: True)
     web_routes.setup_socket_handlers(config=None, filename_pattern=re.compile(r".*"))
 
     messages = []

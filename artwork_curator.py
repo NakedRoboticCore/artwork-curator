@@ -252,7 +252,7 @@ def process_scrape_url_from_web(instance: Instance, url: str) -> None:
     tally = ProcessingCallbacks()
 
     try:
-        # Stop a run that has no Plex libraries, resolving them first if we're holding none
+        # Stop a run that has no Plex libraries, resolving any still missing first
         if not globals.plex.ensure_libraries():
             update_status(instance, "Plex setup incomplete. Please configure your settings.", color=StatusColor.WARNING.value)
             return
@@ -427,7 +427,7 @@ def process_bulk_import_from_ui(
 
     try:
 
-        # Stop a run that has no Plex libraries, resolving them first if we're holding none
+        # Stop a run that has no Plex libraries, resolving any still missing first
         if not globals.plex.ensure_libraries():
             update_status(instance, "Plex setup incomplete. Please check the settings.", color=StatusColor.DANGER.value)
             now = datetime.now(timezone.utc).isoformat()
