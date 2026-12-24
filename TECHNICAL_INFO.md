@@ -287,6 +287,7 @@ class SchedulerService:
 
     def add_schedule(self, sched: BulkSchedule, callback: Callable[[str], None]) -> str
     def remove_schedule(self, job_id: str) -> bool
+    def put_back_schedule(self, job_id: str, job: schedule.Job, meta: Dict) -> None
     def rename_file(self, old_name: str, new_name: str) -> None
     def clear_all_schedules(self) -> None
     def get_jobs_for_file(self, filename: str) -> List[str]

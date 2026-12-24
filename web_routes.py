@@ -27,7 +27,7 @@ from models.instance import Instance
 from models.bulk_schedule import BulkSchedule
 from models.callbacks import ProcessingCallbacks
 from core.config import Config, normalize_notification_channels
-from core.enums import FileType, MediaType, ScraperSource, StatusColor, RunType, RunTrigger, RunOutcome, IntervalUnit, AuthType
+from core.enums import FileType, MediaType, ScraperSource, StatusColor, RunType, RunTrigger, RunOutcome, AuthType
 from core.exceptions import RunDeleteError, LogDeleteError
 from core.__version__ import __version__
 from processors.media_metadata import parse_title
@@ -842,14 +842,14 @@ def setup_socket_handlers(
 
         # The server owns this cleanup: a client's in-memory schedule list can be
         # stale, and an orphaned schedule fires forever against a missing file.
-        for job_id in globals.scheduler_service.get_jobs_for_file(filename):
-            globals.scheduler_service.remove_schedule(job_id)
         config.load()
         remaining = [s for s in config.schedules if s.get("file") != filename]
-        if len(remaining) != len(config.schedules):
-            removed = len(config.schedules) - len(remaining)
-            config.schedules = remaining
-            config.save()
+        removed = len(config.schedules) - len(remaining)
+        if removed:
+            save_remaining_schedules(remaining)
+        for job_id in globals.scheduler_service.get_jobs_for_file(filename):
+            globals.scheduler_service.remove_schedule(job_id)
+        if removed:
             update_log(instance, f"🗑️ Removed {removed} schedule(s) for '{filename}'")
 
     @globals.web_socket.on("create_bulk_file")
@@ -1005,7 +1005,11 @@ def setup_socket_handlers(
                 password_change = not AuthenticationService.verify_password(password, globals.config.auth_password_hash)
 
             # Unpack the config dictionary into the local config
+            # Schedules belong to the Bulk Import tab, whose own events check and save each one,
+            # so a settings save keeps the list config.json holds and ignores the client's copy
             for key, value in data.get("config").items():
+                if key == "schedules":
+                    continue
                 new_config_dict[key] = value
 
             # Normalize the notification channels sent from the web UI into {"url", "events"} form
@@ -1133,6 +1137,19 @@ def setup_socket_handlers(
             update_log(f"Faile to create folder: {str(e)}")
 
 
+    def save_remaining_schedules(remaining: list) -> None:
+        """Save the schedules a delete leaves, or put the list back and raise when the save fails.
+
+        Their jobs are removed only after this, because a schedule config.json still holds has to keep its job.
+        """
+        stored_schedules = config.schedules
+        config.schedules = remaining
+        try:
+            config.save()
+        except Exception:
+            config.schedules = stored_schedules
+            raise
+
     @globals.web_socket.on("delete_schedule")
     def delete_task_from_scheduler(data):
         """Delete a scheduled task, addressed by its own id.
@@ -1147,18 +1164,14 @@ def setup_socket_handlers(
             schedule_id = data.get("id")
 
             if schedule_id:
-                # Remove from scheduler service
-                removed = globals.scheduler_service.remove_schedule(schedule_id)
-
-                if removed:
-                    # Make sure it's also removed from the config file
+                if schedule_id in globals.scheduler_service.scheduled_jobs:
                     config.load()
-                    config.schedules = [
+                    save_remaining_schedules([
                         each_schedule
                         for each_schedule in config.schedules
                         if each_schedule.get("id") != schedule_id
-                    ]
-                    config.save()
+                    ])
+                    globals.scheduler_service.remove_schedule(schedule_id)
 
                     # And update the front-end
                     notify_web(instance, "delete_schedule", { "id": schedule_id, "deleted": True })
@@ -1209,34 +1222,57 @@ def setup_socket_handlers(
             if instance_id:
                 instance = Instance(instance_id, "web")
                 new_schedule = BulkSchedule(**data)
-                if run_now:
-                    new_schedule.next_run = ((datetime.now() + timedelta(minutes=2)).replace(second=0, microsecond=0)).isoformat()
-                elif data.get("last_run_status") == "never_run":
-                    new_schedule.compute_next_run()
-
-                # Validate the shape before anything is persisted or removed: a bad
-                # payload written to config.json would raise on every startup.
-                if not new_schedule.time and not (new_schedule.interval_value and new_schedule.interval_unit in IntervalUnit):
-                    update_log(instance, f"🔴 Rejected invalid schedule for '{new_schedule.file}': needs a daily time or a valid interval")
-                    notify_web(instance, "add_schedule", {"added": False, "file": new_schedule.file})
-                    return {"added": False, "file": new_schedule.file}
-
-                # Editing an existing schedule replaces its job under the same id
-                if new_schedule.id:
-                    globals.scheduler_service.remove_schedule(new_schedule.id)
-
-                # Make sure the schedule is saved as part of the config
-                config.load()
-                schedule_id = update_or_add_schedule(new_schedule)
-                config.save()
 
                 try:
+                    # A run that starts while the page is open leaves its copy of the last run out of date
+                    config.load()
+                    stored = next((each for each in config.schedules if each.get("id") == new_schedule.id), None)
+                    if stored:
+                        new_schedule.last_run = stored.get("last_run")
+                        new_schedule.last_run_status = stored.get("last_run_status") or "never_run"
+
+                    # Validate the shape before anything is computed, persisted or removed: a bad
+                    # payload written to config.json would raise on every startup.
+                    if not new_schedule.is_well_formed():
+                        update_log(instance, f"🔴 Rejected invalid schedule for '{new_schedule.file}': needs a daily time as HH:MM or a whole number of hours or days, and any last run as a date and time")
+                        notify_web(instance, "add_schedule", {"added": False, "file": new_schedule.file})
+                        return {"added": False, "file": new_schedule.file}
+
+                    # The scheduler thread stops on a next run it cannot compare with its clock
+                    if not new_schedule.holds_next_run():
+                        new_schedule.next_run = None
+
+                    if run_now:
+                        new_schedule.next_run = ((datetime.now() + timedelta(minutes=2)).replace(second=0, microsecond=0)).isoformat()
+                    elif new_schedule.last_run_status == "never_run":
+                        new_schedule.compute_next_run()
+
+                    # Editing an existing schedule replaces its job under the same id
+                    old_job = globals.scheduler_service.scheduled_jobs.get(new_schedule.id)
+                    old_meta = globals.scheduler_service.schedule_meta.get(new_schedule.id)
+                    if new_schedule.id:
+                        globals.scheduler_service.remove_schedule(new_schedule.id)
+
                     # Create the callback for this schedule
                     def schedule_callback(filename=new_schedule.file, schedule_id=new_schedule.id):
                         add_file_to_schedule_thread(instance, filename, schedule_id)
 
                     # Add to scheduler service, keeping the id from config
                     globals.scheduler_service.add_schedule(new_schedule, schedule_callback)
+
+                    # Save after the scheduler has it: add_schedule works out next_run when nothing has set it
+                    stored_schedules = [dict(each) for each in config.schedules]
+                    try:
+                        schedule_id = update_or_add_schedule(new_schedule)
+                        config.save()
+                    except Exception:
+                        # config.json still holds the old schedules, and the scheduler has to match it. So does
+                        # the config in memory, because the next run saves all of it.
+                        config.schedules = stored_schedules
+                        globals.scheduler_service.remove_schedule(new_schedule.id)
+                        if old_job:
+                            globals.scheduler_service.put_back_schedule(new_schedule.id, old_job, old_meta)
+                        raise
 
                     description = f"every day at {new_schedule.time}" if new_schedule.time else f"every {new_schedule.interval_value} {new_schedule.interval_unit}"
                     notify_web(instance, "add_schedule", {

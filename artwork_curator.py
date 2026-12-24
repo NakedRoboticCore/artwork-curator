@@ -1,6 +1,7 @@
 import uuid, os, re, threading, sys, time
 from dataclasses import replace
 from datetime import datetime, timezone, timedelta
+from schedule import ScheduleValueError
 from core import globals
 
 # plexapi builds its X-Plex-Client-Identifier from uuid.getnode(), which can be
@@ -34,7 +35,7 @@ from models import arguments
 from models.instance import Instance
 from utils.notifications import update_log, update_status, notify_web, debug_me, send_notification, log_to_file
 from core.config import Config
-from core.exceptions import ConfigLoadError, PlexConnectorException, ScraperException, InvalidUrl, InvalidFlag
+from core.exceptions import ConfigLoadError, ConfigSaveError, PlexConnectorException, ScraperException, InvalidUrl, InvalidFlag
 from utils.utils import is_not_comment, parse_url_and_options, elapsed_time, _plural
 from models.options import Options
 from plex.plex_connector import PlexConnector
@@ -413,11 +414,6 @@ def process_bulk_import_from_ui(
             send_notification(instance, message)
         return
 
-    if schedule_id and filename:
-        # Stamp the run only once it holds the lock: a refused run has not run,
-        # and stamping it would hide the miss from catch-up.
-        record_schedule_run(schedule_id)
-
     # Track successful poster uploads (those with ✅ or ♻️)
     tally = ProcessingCallbacks()
     errors = 0
@@ -443,6 +439,11 @@ def process_bulk_import_from_ui(
             if notify_enabled:
                 send_notification(instance, f"🔴 Bulk import of '{display_filename}' failed to start • Plex setup incomplete", event=NotificationEvent.RUN_FAILED_TO_START.value)
             return
+
+        if schedule_id and filename:
+            # Stamp the run only once it holds the lock and a library: a run refused or
+            # stopped before that has not run, and stamping it would hide the miss from catch-up.
+            record_schedule_run(schedule_id)
 
         globals.scrapes_running += 1
         globals.scrape_type = "bulk"
@@ -911,8 +912,12 @@ def record_schedule_run(schedule_id):
     try:
         for each_schedule in globals.config.schedules:
             if each_schedule.get("id") == schedule_id:
-                each_schedule["last_run"] = datetime.now().isoformat()
+                started_at = datetime.now()
+                each_schedule["last_run"] = started_at.isoformat()
                 job = globals.scheduler_service.scheduled_jobs.get(schedule_id)
+                if job:
+                    # A catch-up run does not go through the job, so the job never stamps itself
+                    job.last_run = started_at
                 if job and hasattr(job, "next_run") and job.next_run:
                     each_schedule["next_run"] = job.next_run.isoformat()
                 else:
@@ -1013,10 +1018,9 @@ def setup_scheduler_on_first_load(instance: Instance):
 
     # If there are no scheduled jobs already...
     if not globals.scheduler_service.has_schedules():
+        config_needs_saving = False
         for each_schedule in globals.config.schedules:
             new_schedule = BulkSchedule(**each_schedule)
-            if new_schedule.last_run_status == "never_run":
-                new_schedule.compute_next_run()
 
             # Create the callback for this schedule
             def schedule_callback(filename=new_schedule.file, schedule_id=new_schedule.id):
@@ -1027,19 +1031,33 @@ def setup_scheduler_on_first_load(instance: Instance):
             # A malformed persisted entry is skipped, not fatal: one bad line in
             # config.json must not stop the app starting.
             try:
+                if not new_schedule.is_well_formed():
+                    raise ValueError("needs a daily time as HH:MM or a whole number of hours or days, and a last run the calendar can hold")
+                needs_next_run = not new_schedule.time and not new_schedule.holds_next_run()
+                if needs_next_run:
+                    new_schedule.compute_next_run()
                 globals.scheduler_service.add_schedule(
                     sched=new_schedule,
                     callback=schedule_callback
                 )
+                if needs_next_run:
+                    each_schedule["next_run"] = new_schedule.next_run
+                    config_needs_saving = True
                 last_run_message = "Never" if new_schedule.last_run_status == "never_run" else f"{new_schedule.last_run} ({new_schedule.last_run_status})"
                 if new_schedule.time:
                     debug_me(f"Added schedule ID '{new_schedule.id}' for '{new_schedule.file}': Every day at {new_schedule.time} | Last run: {last_run_message} | Next run: {new_schedule.next_run}")
                 elif new_schedule.interval_value:
                     debug_me(f"Added schedule ID '{new_schedule.id}' for '{new_schedule.file}': Every {new_schedule.interval_value} {new_schedule.interval_unit} | Last run: {last_run_message} | Next run: {new_schedule.next_run}")
-            except ValueError as e:
+            except (ValueError, TypeError, ScheduleValueError) as e:
                 update_log(instance, f"🔴 Skipping invalid schedule for '{new_schedule.file}': {e}")
                 debug_me(f"Skipping invalid schedule entry {each_schedule}: {e}")
 
+        # Save before the scheduler starts: a run that is already due saves the config from its own thread
+        if config_needs_saving:
+            try:
+                globals.config.save()
+            except ConfigSaveError as e:
+                update_log(instance, f"⚠️ Could not save the next run worked out at start-up, so the next restart works it out again: {e}")
 
         # Start the scheduler
         if globals.scheduler_service.start():
@@ -1048,16 +1066,19 @@ def setup_scheduler_on_first_load(instance: Instance):
 def catch_up_missed_schedules(instance: Instance):
     """Run any schedule (daily or interval) that was due while the app was not running.
 
-    Called from main only after the Plex libraries are connected: a catch-up run
-    fired before that point executes against empty libraries, fails every item,
-    and burns its one chance to be caught up."""
+    Called from main whether or not the Plex libraries resolved: a run resolves missing
+    libraries itself, and one that still finds none stays missed for the next start."""
     if globals.config is None:
         return
     for each_schedule in globals.config.schedules:
-        catch_up_missed_schedule(
-            instance=instance,
-            sched=BulkSchedule(**each_schedule)
-        )
+        sched = BulkSchedule(**each_schedule)
+        # setup_scheduler_on_first_load skips and logs a malformed entry, so it has no job to catch up
+        if not sched.is_well_formed():
+            continue
+        # The scheduler starts an overdue interval schedule on its own, and this would start it twice
+        if not sched.time and sched.holds_next_run() and datetime.fromisoformat(sched.next_run) <= datetime.now():
+            continue
+        catch_up_missed_schedule(instance=instance, sched=sched)
 
 
 def catch_up_missed_schedule(instance: Instance, sched: BulkSchedule):
@@ -1339,8 +1360,8 @@ if __name__ == "__main__":
                     print("The web UI will still start, but you won't be able to upload artwork")
                     print("until you fix the Plex connection in Settings.\n")
 
-            # Catch up missed schedules only now that the libraries are connected
-            if plex_connected and (os.getenv("WERKZEUG_RUN_MAIN") == "true" or not globals.debug):
+            # Catch up missed schedules even when Plex did not answer above: each run tries the libraries again
+            if os.getenv("WERKZEUG_RUN_MAIN") == "true" or not globals.debug:
                 catch_up_missed_schedules(cli_instance)
 
             # Create the app and web server
