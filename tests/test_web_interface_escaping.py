@@ -7,7 +7,8 @@ form, and the signed in username comes from the identity provider. Written into 
 every time somebody opens the run history or the log modal, long after whoever wrote the
 label has gone. Each of those values goes into a child element with textContent instead,
 which puts it on the page as text whatever it contains. It is the same reasoning as the
-Apprise URL row, which assigns its URL as a property for the same reason.
+Apprise URL row, which assigns its URL as a property for the same reason. The two paths of
+a path mapping are shown in inputs too, so they are assigned the same way.
 
 This reads the shipped script rather than running it: there is no JavaScript test runner
 here, and adding one for five call sites would cost more than it is worth. Mostly it cannot
@@ -48,7 +49,15 @@ OUTSIDE_VALUES = [
     "externalURL.value", # whatever has been typed into the external URL field
     "timestamp",         # the run timestamp, formatted onto the delete confirmation
     "data.username",     # the signed in user, from the identity provider or the login form
+    "plexPath",          # the Plex path of a stored path mapping
+    "appPath",           # the app path of a stored path mapping
 ]
+
+# The outside values shown in an input, which takes its value property, and that input's class.
+INPUT_VALUES = {
+    "plexPath": "plex-path-input",
+    "appPath": "app-path-input",
+}
 
 
 @pytest.fixture(scope="module")
@@ -94,6 +103,7 @@ FIXED_SITES = [
     "bi bi-file-earmark-text",      # the log modal title
     "as an allowed callback URL",   # the OIDC callback alert
     "Signed is as",                 # the signed in banner
+    "path_mappings_row_",           # the path mapping row
 ]
 
 
@@ -128,12 +138,34 @@ def test_no_outside_value_is_interpolated_into_innerhtml(script, value):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("value", OUTSIDE_VALUES)
+@pytest.mark.parametrize("value", [value for value in OUTSIDE_VALUES if value not in INPUT_VALUES])
 def test_every_outside_value_is_written_with_textcontent(script, value):
     """Moved out of innerHTML, each value still has to reach the page somewhere."""
     pattern = re.compile(r"\.textContent\s*=\s*[^;\n]*\b%s\b" % re.escape(value))
 
     assert pattern.search(script) is not None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value, input_class", INPUT_VALUES.items())
+def test_a_path_mapping_row_sets_each_path_as_a_property(script, value, input_class):
+    """The row has to exist before its inputs can be found, and toggleConfigButtons compares
+    the form with the stored config, so each path is set between the two."""
+    create_row = _function_source(script, "createPathMappingRow")
+    assignments = list(re.finditer(r'\brow\.querySelector\("\.%s"\)\.value\s*=\s*%s;' % (input_class, value),
+                                   create_row))
+
+    assert len(assignments) == 1
+    assert create_row.index("row.innerHTML") < assignments[0].start()
+    assert assignments[0].end() < create_row.rindex("toggleConfigButtons();")
+
+
+@pytest.mark.unit
+def test_a_path_mapping_row_added_by_the_button_starts_empty(script):
+    """The button's listener hands over the click event and no paths. An input given undefined
+    shows the word, so each path needs its empty default."""
+    assert 'addMappingBtn.addEventListener("click", createPathMappingRow);' in script
+    assert re.search(r'^function createPathMappingRow\(e, plexPath = "", appPath = ""\)', script, re.MULTILINE)
 
 
 # loadRunHistory and the functions it builds the label and outcome cells with.
