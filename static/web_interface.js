@@ -4114,7 +4114,6 @@ function createPathMappingRow(e, plexPath = "", appPath = "") {
     row.innerHTML = `
         <div id="path_mappings_row_${rowId}" class="path-mappings-row d-flex justify-content-between gap-2 align-items-top mb-3">
             <input id="plex_path_${rowId}"
-                value="${plexPath || ''}"
                 type="text"
                 class="form-control plex-path-input"
                 spellcheck="false"
@@ -4126,7 +4125,6 @@ function createPathMappingRow(e, plexPath = "", appPath = "") {
                 data-lpignore="true"
                 data-dashlane-ignore="true">
             <input id="app_path_${rowId}"
-                value="${appPath || ''}"
                 type="text"
                 class="form-control app-path-input"
                 spellcheck="false"
@@ -4165,6 +4163,11 @@ function createPathMappingRow(e, plexPath = "", appPath = "") {
     document.querySelectorAll(".inline-remove-btn").forEach(btn => {
         btn.addEventListener("click", removePathMappingRow);
     })
+
+    // Assign as properties, not interpolated into innerHTML: a quote in a
+    // path would truncate the attribute and store the cut path on next save.
+    row.querySelector(".plex-path-input").value = plexPath;
+    row.querySelector(".app-path-input").value = appPath;
 
     toggleConfigButtons();
 }
