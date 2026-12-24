@@ -484,9 +484,9 @@ Since Plex and Artwork Curator will see fundamentally different paths to the sam
 
 ```
 {
-  path_mappings: [
+  "path_mappings": [
     {
-      "plex_path": "D:\Videos\Movies",
+      "plex_path": "D:\\Videos\\Movies",
       "app_path": "/media/movies_d"
     },
     {
@@ -494,14 +494,16 @@ Since Plex and Artwork Curator will see fundamentally different paths to the sam
       "app_path": "/media/movies_e"
     },
     {
-      "plex_path": "F:\Media\TV Shows",
+      "plex_path": "F:\\Media\\TV Shows",
       "app_path": "/media/tv_f"
     }
   ]
 }
 ```
 
-Note how the Windows paths can be specified with either back or forward slashes, Artwork Curator will normalize them to avoid any problem. The container path names are arbitrary, you just have to ensure you use the same paths in the docker bind mounts and the path mappings' `app-path` fields.
+Note how the Windows paths can be specified with either back or forward slashes, Artwork Curator will normalize them to avoid any problem. In `config.json`, write each backslash twice, so a network share `\\nas\films` becomes `"\\\\nas\\films"`. The container path names are arbitrary, you just have to ensure you use the same paths in the docker bind mounts and the path mappings' `app_path` fields.
+
+A path mapping applies when its `plex_path` is the item's folder or a folder above it, written in full from the start of the path. A mapping of `/films` applies to `/films/...`, but not to `/films-4k/...` or `/other/films/...`. If several mappings apply, Artwork Curator uses the one with the longest `plex_path`.
 
 When processing a poster for a movie whose location Plex reports as `D:\Videos\Movies\22 Jump Street (2014) {imdb-tt2294449}\22 Jump Street (2014) {imdb-tt2294449} - [Remux-1080p][AAC 2.0][HLG][x265]-TURG.mkv`, Artwork Curator will translate the path as `/media/movies_d/22 Jump Street (2014) {imdb-tt2294449}` and will save the poster as `/media/movies_d/22 Jump Street (2014) {imdb-tt2294449}/poster.jpg` which through the docker bind mount will land exactly where Plex expects it at `D:\Videos\Movies\22 Jump Street (2014) {imdb-tt2294449}\poster.jpg`.
 </details>
