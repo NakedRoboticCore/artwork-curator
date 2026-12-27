@@ -1,16 +1,26 @@
-## What's new in Artwork Curator v1.7.6
+## What's Changed in Artwork Curator v1.7.7
+
+### Path Mappings (PRs #12 & #14 by @Thoroslives)
+* **More accurate path matching:** Path mappings now match full folder segments instead of partial text, and the most specific matching rule is chosen when multiple rules apply. Rules also no longer chain into one another unexpectedly.
+* **Clearer error messages:** Errors for missing TV folders now report the original path instead of its parent directory.
+* **Documentation:** Fixed the JSON example in the README and added a test to keep it valid.
+* **Safe path handling:** Fixed an issue where quotes in path mapping fields could truncate values or inject HTML markup when rendered in the settings interface.
+* **NOTE**: Previous
+
+### Security & Log Privacy (PR #13 by @Thoroslives)
+* **Hidden credentials in logs:** Notification channel credentials (Apprise URLs) and Plex tokens are now masked or removed from console logs, web UI logs, run logs, and error messages.
+* **Cleaner auth & config logging:** Stopped logging full user session data, OIDC callback query parameters, and sensitive payloads from configuration and UI update events.
+* **NOTE**: Older logs generated before this change may still contain secrets. Consider changing credentials if you had shared app logs before this version.
+
+### Plex Library Indexing & Recovery (PR #15 by @Thoroslives)
+* **Thread safety:** Library index updates are now atomic and protected against race conditions during concurrent lookups.
+* **Better failure recovery:** Transient Plex errors no longer wipe out already-loaded libraries unless the server URL or token changes. Timeouts are handled more cleanly, a single missing library no longer blocks the rest from loading, and library availability is now ensured before processing webhooks and ZIP uploads.
+
+### Scheduler Reliability (PR #16 by @Thoroslives)
+* **Stricter validation:** Malformed schedule entries are now rejected on save and safely skipped during startup and catch-up.
+* **Protected schedule state:** Saving general settings can no longer overwrite server-managed schedules. Editing a schedule preserves its run history, and failed edits or deletions automatically roll back instead of dropping the job.
+* **Consistent persistence & catch-up:** Interval schedules now keep their next run time across restarts, catch-up runs properly record their execution time, and runs are only logged after the necessary lock and Plex libraries are acquired.
+* **NOTE**: Some schedules edited by hand will stop working. A daily time has to be HH:MM and an interval has to be a whole number. The app now skips an entry such as 02:00:00 or 1.5 at start-up, and logs a line about it. Schedules created on the web UI are fine.
 
 ### Bug Fixes
-* **Season covers from TPDb & webhooks:** Fixed a bug where season covers coming from cached TPDb lookups or webhooks were saved as `None.jpg` in `save_to_kometa` and `plex_local_assets` modes.
-* **`plex_year` normalization on ZIP uploads:** Parsed and validated `plex_year` as an `int` (or `None` for empty, non-positive, or invalid values) in `save_uploaded_file` before passing it to `extract_and_list_zip`, ensuring year matching compares `int` to `int` in `LibraryIndex.lookup`.
-* **Merging colliding `final_artwork` keys:** Switched `extract_and_list_zip` from dict assignment to `setdefault(...).extend(...)` so multiple items resolving to the same canonical Plex title/year merge their assets instead of overwriting one another.
-* **Removed `identified_media_map` side effect:** Removed the legacy `identified_media_map` dictionary from `extract_and_list_zip` so collection items can no longer hijack same-named movies or TV shows during ZIP parsing.
-
-### Improvements
-* **Media-type hint for Plex lookups:** Added an optional `kind` parameter to `PlexConnector.movie_or_show` and passed `MediaType.TV_SHOW` from `extract_and_list_zip` whenever a grouped item contains TV show markers (seasons, specials, episodes) for better matching.
-* **Capture ZIP upload options up front:** Moved reading of upload options, filters, `plex_title`, and `plex_year` to the start of `uploadFile()` instead of when `upload_complete` fires, and disabled scrape/upload inputs, checkboxes, and controls while a job is actively running.
-
-### Tests
-* Added `tests/test_extract_and_list_zip.py` covering ZIP source/title/author detection, legacy `source.txt` rejection, same-named collection vs. movie separation, colliding key merging, TV show `kind` hints, filters/unsupported `thumb` skipping, and Plex override/error handling.
-* Added `tests/test_parse_title.py` covering posters, special titles, episode title cards, season covers/backdrops, specials, Mediux suffixes (with and without years), collection posters, and unrecognized formats.
-* Added `tests/test_upload_plex_year.py` covering valid and invalid `plex_year` normalization.
+* **Docker settings UI crash when Kometa base path is undefined:** Fixed an race condition when `kometa_base` was not defined in a Docker environment that would prevent the UI from loading properly. [#18](https://github.com/NakedRoboticCore/artwork-curator/issues/18)

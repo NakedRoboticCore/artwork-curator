@@ -739,11 +739,8 @@ function toggleDockerWarning() {
 }
 socket.on("docker_detected", (data) => {
     const dockerWarning = document.getElementById("docker_warning");
-    const kometaBase = document.getElementById("kometa_base");
-    const tempDir = document.getElementById("temp_dir");
     const saveToKometaCheckbox = document.getElementById("save_to_kometa");
     const kometaAutoRunCheckbox = document.getElementById("kometa_auto_run");
-    const kometaAutoRunWarning = document.getElementById("kometa_auto_run_warning");
     const optionTemp = document.getElementById("option-temp");
     const uploadOptionTemp = document.getElementById("upload-option-temp");
     
@@ -808,22 +805,28 @@ function applyKometaAutoRunAvailability() {
     const saveToKometa = document.getElementById("save_to_kometa").checked;
     const kometaAutoRunWarning = document.getElementById("kometa_auto_run_warning");
     const kometaAutoRunMessage = document.getElementById("kometa_auto_run_message");
-    const dockerWarning = document.getElementById("docker_warning");
+    const dockerWarningCustom = document.getElementById("docker_warning")?.querySelector("custom");
     autoRunCheckbox.disabled = dockerKometaConfigPathMissing || dockerSocketMissing;
 
     if (dockerKometaConfigPathMissing) {
         autoRunCheckbox.checked = false;
         kometaAutoRunMessage.innerHTML = "The Kometa config path is not defined in <span class='text-nowrap'><code>docker-compose.yml</code></span> file"
         kometaAutoRunWarning.classList.toggle("d-none", !saveToKometa);
-        dockerWarning.querySelector("custom").innerHTML = "asset and temp directories are hardcoded inside the container to <code>/assets</code> and <code>/temp</code> respectively"
+        if (dockerWarningCustom) {
+            dockerWarningCustom.innerHTML = "asset and temp directories are hardcoded inside the container to <code>/assets</code> and <code>/temp</code> respectively"
+        }
     } else if (dockerSocketMissing) {
         autoRunCheckbox.checked = false;
         kometaAutoRunMessage.innerHTML = "Artwork Curator cannot communicate with the host's Docker socket"
         kometaAutoRunWarning.classList.toggle("d-none", !saveToKometa);
-        dockerWarning.querySelector("custom").innerHTML = "asset and temp directories are hardcoded inside the container to <code>/assets</code> and <code>/temp</code> respectively"
+        if (dockerWarningCustom) {
+            dockerWarningCustom.innerHTML = "asset and temp directories are hardcoded inside the container to <code>/assets</code> and <code>/temp</code> respectively"
+        }
     } else {
         kometaAutoRunWarning.classList.add("d-none");
-        dockerWarning.querySelector("custom").innerHTML = "asset, temp and config directories are hardcoded inside the container to <code>/assets</code>, <code>/temp</code> and <code>/kometa_config</code> respectively"
+        if (dockerWarningCustom) {
+            dockerWarningCustom.innerHTML = "asset, temp and config directories are hardcoded inside the container to <code>/assets</code>, <code>/temp</code> and <code>/kometa_config</code> respectively"
+        }
     }
 
     toggleKometaAutoRunSettings();
@@ -4388,18 +4391,22 @@ function toggleKometaAutoRunSettings() {
     const autoRunSettings = document.getElementById("auto_run_settings");
     const configDir = document.getElementById("kometa_config_path");
     const containerName = document.getElementById("kometa_container_name");
-    const dockerWarning = document.getElementById("docker_warning");
+    const dockerWarningCustom = document.getElementById("docker_warning")?.querySelector("custom");
 
     if (autoRun) {
         autoRunSettings.classList.remove("d-none");
         configDir.required = true;
         containerName.required = true;
-        dockerWarning.querySelector("custom").innerHTML = "asset, temp and config directories are hardcoded inside the container to <code>/assets</code>, <code>/temp</code> and <code>/kometa_config</code> respectively"
+        if (dockerWarningCustom) {
+            dockerWarningCustom.innerHTML = "asset, temp and config directories are hardcoded inside the container to <code>/assets</code>, <code>/temp</code> and <code>/kometa_config</code> respectively"
+        }
     } else {
         autoRunSettings.classList.add("d-none");
         configDir.required = false;
         containerName.required = false;
-        dockerWarning.querySelector("custom").innerHTML = "asset and temp directories are hardcoded inside the container to <code>/assets</code> and <code>/temp</code> respectively"
+        if (dockerWarningCustom) {
+            dockerWarningCustom.innerHTML = "asset and temp directories are hardcoded inside the container to <code>/assets</code> and <code>/temp</code> respectively"
+        }
     }
 }
 
