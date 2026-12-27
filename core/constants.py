@@ -16,6 +16,12 @@ MIN_PYTHON_MINOR = 12
 
 # Server configuration
 DEFAULT_WEB_PORT = 4567
+
+# Host check, used while authentication is off
+# Docker and other monitors read the health check, and the webhooks check a token of their own
+ANY_HOST_PATHS = {"/api/health", "/webhook/radarr", "/webhook/sonarr"}
+MAX_WARNED_HOSTS = 20
+MAX_HOSTNAME_LENGTH = 253  # The longest name DNS allows
 DEFAULT_WEB_HOST = "0.0.0.0"
 
 # File paths

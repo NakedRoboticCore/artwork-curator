@@ -32,6 +32,7 @@ services:
     environment:
       - TZ=Europe/London
       - DOCKER_HOST=tcp://socket-proxy:2375 # Optional, if using a socket proxy instead of mounting the docker socket directly
+      # - ALLOWED_HOSTS=artwork-curator.example.com,my-server.local # Recommended if you use a hostname with authentication off, see Allowed hosts in the README
     restart: unless-stopped
 
   # OPTIONAL: Only for Kometa auto-run (comment out or remove this entire section if not needed)

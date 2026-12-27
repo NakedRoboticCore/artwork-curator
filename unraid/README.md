@@ -20,6 +20,10 @@ The config, bulk import and log paths are required, and default to folders under
 
 The template sets no time zone, because Unraid passes its own time zone to every container. The scheduler runs on that time.
 
+## Allowed hosts
+
+If you open the web UI by a hostname, such as `my-server.local`, and leave authentication off, list that hostname in **ALLOWED_HOSTS**. The Unraid IP address and a name with no dot, such as `tower`, always work. [Allowed hosts](../README.md#allowed-hosts) has the detail.
+
 ## Coming from Artwork Uploader
 
 Artwork Uploader for Plex became Artwork Curator in v1.7.2, and its container paths moved from `/artwork-uploader/` to `/artwork-curator/`. To keep an existing install, point the config, bulk import and log paths in this template at your old appdata folders.
