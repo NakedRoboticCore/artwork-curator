@@ -1372,6 +1372,11 @@ if __name__ == "__main__":
             import web_routes
             web_routes.configure_session(web_app)
 
+            globals.allowed_hosts = web_routes.parse_allowed_hosts(args.allowed_hosts)
+            if globals.allowed_hosts is None:
+                globals.allowed_hosts = web_routes.parse_allowed_hosts(os.getenv("ALLOWED_HOSTS"))
+            if globals.allowed_hosts is not None:
+                update_log(cli_instance, f"Allowed hosts while authentication is off: {', '.join(sorted(globals.allowed_hosts)) or 'none, as no entry could be read'}")
             globals.web_socket = web_routes.create_web_socket(web_app)
 
             # Start update checker using UpdateService

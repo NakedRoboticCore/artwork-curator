@@ -119,6 +119,7 @@ services:
     environment:
       - TZ=Europe/London
       - DOCKER_HOST=tcp://socket-proxy:2375 # Optional, if using a socket proxy instead of mounting the docker socket directly
+      # - ALLOWED_HOSTS=artwork-curator.example.com,my-server.local # Recommended if you use a hostname with authentication off, see Allowed hosts in the README
     restart: unless-stopped
 
   # OPTIONAL: Only for Kometa auto-run (comment out or remove this entire section if not needed)
@@ -214,6 +215,24 @@ Artwork Curator support two forms of autentication, and you can enable either ty
 - **Basic authentication**: Provides basic authentication via username/password combination. Enable the setting and provide a username and password to this form of authentication.
 - **OIDC authentication**: Enables single-sign-on (SSO) via an Open ID Connect (OIDC) provider such as Pocket ID, Authelia, Authentik and others. Based on standard OIDC and OAuth, it should work with any OIDC provider but it has only been tested with [Pocket ID](https://pocket-id.org/). It supports OIDC authentication as well as group-based authorization if a list of allowed groups is provided (otherwise any user authenticated by the OIDC provider can access the app). It also supports logout callback URI to provide a fully-integrated solutions, logging users out of the OIDC provider when they log out of Artwork Curator. Consult your OIDC provider's documentation on how to set up Artwork Curator as an OIDC client and how to obtain all the necessary parameters (client ID, client secret, etc.) to enable OIDC authenticaion.
 
+### Allowed hosts
+
+With both forms of authentication off, Artwork Curator can refuse any hostname you haven't listed. List yours in the `ALLOWED_HOSTS` environment variable, separated by commas, and restart the app:
+
+```yaml
+    environment:
+      - ALLOWED_HOSTS=artwork-curator.example.com,my-server.my-ts-domain.ts.net,my-server.local
+```
+
+Outside Docker, use the `--allowed-hosts` argument with the same kind of list. It's used instead of the variable if both are set.
+
+- `localhost`, IP addresses and names with no dot, such as a container's name, always work. A container name with a dot in it, such as `artwork-curator.my-network`, needs listing.
+- List each hostname in full. Ports are ignored, and wildcards aren't supported.
+- Any other hostname gets a 403 error once the list is set. Until then it still works, and the app logs a warning the first time it sees it. **A future version will refuse it**, so set the list now if you see that warning.
+- `/api/health` and the Sonarr/Radarr webhook URLs answer to any hostname.
+- With either form of authentication on, any hostname works and the list isn't used.
+- Behind a reverse proxy, the app has to receive the hostname you typed. In nginx that takes `proxy_set_header Host $host;`.
+
 ## Webhook settings
 
 - **Enable Sonarr/Radarr webhook**, the **Webhook token**, the **ThePosterDB users** to apply artwork from, and the **Delay** before applying (default 30 seconds). See [the webhook section](#automatic-artwork-for-new-imports-sonarrradarr-webhook) for how it works and how to wire up Sonarr and Radarr.
@@ -280,7 +299,9 @@ Depending on your environment you may need `python3` instead of `python`.
 
 `--port <port-number>` customizes the port number the web app listens at if no other arguments are specified.
 
-All of these options also work in the web UI's scraper tab and in bulk files: just add them after the URL, e.g.
+`--allowed-hosts <host1>[,<host2>,...]` lists the hostnames the web app answers to while authentication is off, with no spaces. Same as the `ALLOWED_HOSTS` environment variable. See [Allowed hosts](#allowed-hosts).
+
+All of these options, apart from the last two, also work in the web UI's scraper tab and in bulk files: just add them after the URL, e.g.
 
 ```
 https://theposterdb.com/set/71510 --add-posters --force
@@ -636,6 +657,7 @@ If you see the scheduler messages but can't access the web UI:
    ```
 3. **Try the other local URLs**: `http://localhost:4567`, `http://127.0.0.1:4567`, `http://0.0.0.0:4567`.
 4. **Check firewall settings** to make sure port 4567 isn't blocked.
+5. **If the page says Artwork Curator does not know this address**, add the hostname to [Allowed hosts](#allowed-hosts).
 
 ## Strange "400 Bad request" errors in logs with binary data
 

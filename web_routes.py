@@ -10,13 +10,13 @@ The routes are organized into:
 - Helper functions for file uploads and processing
 """
 
-import os, logging, flask.cli, sys, re, base64, hmac, secrets, shutil, tempfile, zipfile, subprocess, threading, uuid, requests
+import os, logging, flask.cli, sys, re, base64, hmac, secrets, shutil, tempfile, zipfile, subprocess, threading, uuid, ipaddress, requests
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 from packaging import version
 from plexapi.server import PlexServer
-from flask import render_template, send_from_directory, request, redirect, url_for, session, jsonify
+from flask import Response, render_template, send_from_directory, request, redirect, url_for, session, jsonify
 from flask_socketio import SocketIO
 from requests_oauthlib import OAuth2Session
 from functools import wraps
@@ -42,6 +42,9 @@ from core.constants import (
     URL_TYPE_MAP,
     DEFAULT_LOG_PATH,
     OIDC_REQUEST_TIMEOUT,
+    ANY_HOST_PATHS,
+    MAX_WARNED_HOSTS,
+    MAX_HOSTNAME_LENGTH,
     DOCKER_KOMETA_ASSETS_PATH,
     DOCKER_KOMETA_TEMP_PATH,
     DOCKER_KOMETA_CONFIG_PATH,
@@ -132,10 +135,89 @@ def origin_of_external_url(external_url):
         host = host[:-len(default_port)]
     return f"{scheme}://{host}"
 
+UNKNOWN_HOST_MESSAGE = (
+    "Authentication is off, and Artwork Curator does not know this address. "
+    "Open the app by its IP address, or add this hostname to ALLOWED_HOSTS (--allowed-hosts outside Docker) "
+    "and restart the app, or turn on authentication.\n"
+)
+
+warned_hosts = set()  # Hostnames already warned about
+
+def parse_allowed_hosts(setting):
+    """The hostnames in a comma separated list, or None when it is blank, which counts as not set.
+
+       An entry can carry a scheme, a port or a path, and only its hostname is kept. Compose leaves
+       the quotes in - ALLOWED_HOSTS="name", so they go too. An entry that cannot be read is dropped,
+       and a list with nothing else in it still counts as set."""
+    entries = [entry.strip(" \t\r\n\"'") for entry in (setting or "").split(",")]
+    entries = [entry for entry in entries if entry]
+    if not entries:
+        return None
+    hostnames = {hostname_of(entry.split("://", 1)[-1]) for entry in entries} - {None}
+    return {hostname.removesuffix(".") for hostname in hostnames}
+
+def hostname_of(address):
+    """The lower case host in an address with no scheme, less its port, or None if there is none."""
+    try:
+        return urlsplit(f"//{address}").hostname
+    except ValueError:
+        return None
+
+def always_allowed(hostname):
+    """Whether a hostname works without being listed: an IP address, or a name with no dot, such as
+       localhost or a container's name."""
+    if "." not in hostname:
+        return True
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        return False
+    return True
+
+def host_allowed(host):
+    """Whether a request with this Host header may go through while authentication is off.
+
+       With no list set, every host may, and a hostname that a list would have to name is logged
+       once. Any client can send any name, so the number logged and the length of each are capped."""
+    hostname = hostname_of(host)
+    if hostname and always_allowed(hostname):
+        return True
+    if globals.allowed_hosts is not None:
+        return bool(hostname) and hostname.removesuffix(".") in globals.allowed_hosts
+    if hostname:
+        warn_about_host(hostname[:MAX_HOSTNAME_LENGTH])
+    return True
+
+def warn_about_host(hostname):
+    if hostname in warned_hosts or len(warned_hosts) >= MAX_WARNED_HOSTS:
+        return
+    warned_hosts.add(hostname)
+    instance = Instance(mode="cli")
+    update_log(instance, f"Warning: authentication is off and the app was opened as {hostname!r}. A future version will refuse hostnames "
+               "it does not know. If this one is yours, add it to ALLOWED_HOSTS (--allowed-hosts outside Docker), or turn on authentication.")
+    if len(warned_hosts) == MAX_WARNED_HOSTS:
+        update_log(instance, "Warning: no more hostnames will be logged until the app restarts. Add every hostname you use to the list, logged here or not.")
+
+def check_host(wsgi_app):
+    """Answer 403 to a request for a hostname the app does not know, while authentication is off.
+
+       This wraps the whole WSGI app because the Socket.IO server answers its handshake before a
+       before_request hook runs. Only the Host header counts, as a client can set X-Forwarded-Host."""
+    def checked_app(environ, start_response):
+        if (authentication_required()
+                or environ.get('PATH_INFO') in ANY_HOST_PATHS
+                or host_allowed(environ.get('HTTP_HOST', ''))):
+            return wsgi_app(environ, start_response)
+        return Response(UNKNOWN_HOST_MESSAGE, status=403, mimetype="text/plain")(environ, start_response)
+    return checked_app
+
 def create_web_socket(web_app):
     """Build the Socket.IO server the web UI runs over. Every UI action and the whole config go
-       over it, so only the app's own pages may connect, not any page the operator has open."""
-    return SocketIO(web_app, cors_allowed_origins=socket_origin_allowed, async_mode="threading")
+       over it, so only the app's own pages may connect, not any page the operator has open.
+       SocketIO replaces wsgi_app with its own, so the host check has to wrap it afterwards."""
+    web_socket = SocketIO(web_app, cors_allowed_origins=socket_origin_allowed, async_mode="threading")
+    web_app.wsgi_app = check_host(web_app.wsgi_app)
+    return web_socket
 
 def setup_routes(web_app, config: Config):
     """

@@ -7,6 +7,7 @@ web_socket = None  # SocketIO instance
 debug = False  # Debug mode
 plex = None  # Plex connector
 docker: bool = False # Running in Docker
+allowed_hosts = None  # Hostnames the web UI answers to while authentication is off, or None when no list is set
 kometa_runner = None
 
 # Services (initialized in main)
