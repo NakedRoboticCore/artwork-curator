@@ -705,11 +705,11 @@ socket.on("get_auth_status", function(data) {
         }
         if (data.host_warning) {
             hostWarningBox.classList.remove("d-none");
-            hostWarningMessage.innerHTML = `Authentication is off and you have reached Artwork Curator via <code id="host_warning_name"></code>. A future version will refuse 
-            hostnames it does not know. If you want to keep accessing the app through this hostname, add it to the list of allowed hostnames via the 
-            <code>ALLOWED_HOSTS</code> environment variable in your <code>docker-compose.yml</code> file or via the <span class="text-nowrap"><code>--allowed-hosts</code></span>
-            CLI flag if outside Docker, or turn authentication on. <a href="https://github.com/NakedRoboticCore/artwork-curator#authentication-settings" 
-            target="_blank" rel="noopener noreferrer"><i class="bi bi-link-45deg"></i></a>`;
+            hostWarningMessage.innerHTML = `Authentication is off and you have reached Artwork Curator via <span class="text-nowrap"><code id="host_warning_name"></code></span>.
+            A future version will refuse hostnames it does not know by <strong>January 31st, 2027</strong>. If you want to keep accessing the app through this hostname, add it to
+            the list of allowed hostnames via the <span class="text-nowrap"><code>ALLOWED_HOSTS</code></span> environment variable in your <span class="text-nowrap"><code>
+            docker-compose.yml</code></span> file or via the <span class="text-nowrap"><code>--allowed-hosts</code></span> CLI flag if outside Docker, or turn authentication
+            on. <a href="https://github.com/NakedRoboticCore/artwork-curator#authentication-settings" target="_blank" rel="noopener noreferrer"><i class="bi bi-link-45deg"></i></a>`;
             hostWarningMessage.querySelector("#host_warning_name").textContent = data.host_warning;
         } else {
             hostWarningBox.classList.add("d-none");
