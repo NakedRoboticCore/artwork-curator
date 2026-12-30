@@ -200,7 +200,7 @@ def test_the_warnings_stop_after_a_while(web_harness, allow, capsys):
 
     printed = capsys.readouterr().out
     assert printed.count("ALLOWED_HOSTS") == MAX_WARNED_HOSTS
-    assert printed.count("no more hostnames will be logged") == 1
+    assert printed.count("No more hostnames will be logged") == 1
 
 
 @pytest.mark.unit
