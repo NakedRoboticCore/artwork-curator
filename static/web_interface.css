@@ -14,15 +14,22 @@
     margin-top: 1rem;
 }
 
-/* Keep main header above the secondary bar */
-.sticky-app-header {
+/* Keep app title above everything else so alerts slide behind it */
+.sticky-app-title {
+    z-index: 1021;
+}
+
+/* Main tabs sit directly below the app title once alerts scroll away */
+.nav-tabs-wrapper.sticky-main-tabs {
+    position: sticky;
+    top: var(--app-title-height, 0px);
     z-index: 1020;
 }
 
-/* Pin the Settings sub-tabs directly below the main header */
+/* Pin the Settings sub-tabs directly below the title + main tabs */
 #settings .nav-tabs-wrapper {
     position: sticky;
-    top: calc(var(--app-header-height, 0px) + 0.75rem);
+    top: calc(var(--app-title-height, 0px) + var(--main-tabs-height, 0px) + 0.75rem);
     z-index: 1019;
     background-color: var(--bs-body-bg);
     box-shadow: 0 -0.75rem 0 0 var(--bs-body-bg);
