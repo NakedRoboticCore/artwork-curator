@@ -136,15 +136,23 @@ const runNowLabel = document.getElementById("run_now_label");
 const runNowCheckbox = document.getElementById("run_now_checkbox");
 const bulkFileSwitcher = document.getElementById("switch_bulk_file");
 
-const appHeader = document.querySelector('.sticky-app-header');
-if (appHeader) {
+const stickyTitle = document.getElementById('sticky_app_title');
+const stickyTabs = document.getElementById('sticky_main_tabs');
+
+if (stickyTitle && stickyTabs) {
     const updateHeaderOffset = () => {
         document.documentElement.style.setProperty(
-            '--app-header-height',
-            `${appHeader.offsetHeight}px`
+            '--app-title-height',
+            `${stickyTitle.offsetHeight}px`
+        );
+        document.documentElement.style.setProperty(
+            '--main-tabs-height',
+            `${stickyTabs.offsetHeight}px`
         );
     };
-    new ResizeObserver(updateHeaderOffset).observe(appHeader);
+    const observer = new ResizeObserver(updateHeaderOffset);
+    observer.observe(stickyTitle);
+    observer.observe(stickyTabs);
     updateHeaderOffset();
 }
 
@@ -685,6 +693,8 @@ function detectEnvironment() {
 
 socket.on("get_auth_status", function(data) {
     if (validResponse(data)) {
+        const hostWarningBox = document.getElementById("hostname_warning");
+        const hostWarningMessage = document.getElementById("hostname_warning_message");
         warning = document.getElementById("auth-info");
         if (data.auth_enabled) {
             warning.innerHTML = `<i class="bi bi-info-circle"></i>&ensp;Signed is as <code></code>${data.auth_type === "oidc" ? ' via OIDC' : ' via basic authentication'}`;
@@ -692,6 +702,17 @@ socket.on("get_auth_status", function(data) {
             warning.classList.toggle("d-none", !data.auth_enabled)
         } else {
             warning.classList.toggle("d-none", !data.auth_enabled);
+        }
+        if (data.host_warning) {
+            hostWarningBox.classList.remove("d-none");
+            hostWarningMessage.innerHTML = `Authentication is off and you have reached Artwork Curator via <code id="host_warning_name"></code>. A future version will refuse 
+            hostnames it does not know. If you want to keep accessing the app through this hostname, add it to the list of allowed hostnames via the 
+            <code>ALLOWED_HOSTS</code> environment variable in your <code>docker-compose.yml</code> file or via the <span class="text-nowrap"><code>--allowed-hosts</code></span>
+            CLI flag if outside Docker, or turn authentication on. <a href="https://github.com/NakedRoboticCore/artwork-curator#authentication-settings" 
+            target="_blank" rel="noopener noreferrer"><i class="bi bi-link-45deg"></i></a>`;
+            hostWarningMessage.querySelector("#host_warning_name").textContent = data.host_warning;
+        } else {
+            hostWarningBox.classList.add("d-none");
         }
     }
 });

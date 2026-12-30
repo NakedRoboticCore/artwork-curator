@@ -43,8 +43,8 @@
 
 
     <div class="container">
-        <!-- Sticky Top Header + Main Tabs -->
-        <div class="sticky-app-header sticky-top bg-body pt-4">
+        <!-- Sticky App Title -->
+        <div class="sticky-app-title sticky-top bg-body pt-4 pb-2" id="sticky_app_title">
             <div class="mb-0 row">
                 <div class="col">
                     <h1 class="d-inline-flex gap-1">
@@ -76,6 +76,10 @@
                     </h1>
                 </div>
             </div>
+        </div>
+
+        <!-- App Alerts -->
+        <div id="app_alerts">
             <!-- New version alert -->
             <div class="alert alert-info rounded-4 d-flex align-items-center d-none mt-0" id="version_notifier">
                 <div class="flex-grow-1 flex-shrink-1 pe-3">
@@ -85,40 +89,49 @@
                 <button class="btn btn-danger btn-sm rounded-pill text-nowrap d-none me-2" id="btnUpdate">
                     <i class="bi bi-shift"></i>&nbsp;Update Now&nbsp;
                 </button>
-            </div>            
-            <!-- Bootstrap Tabs -->
-            <div class="nav-tabs-wrapper">
-                <nav class="nav nav-tabs nav-tabs-scrollable" id="myTab">
-                    <a class="nav-link collapse" id="scraper-tab" data-bs-target="#scraper" type="button"
-                    role="tab" aria-controls="scraper" aria-selected="true"><i class="bi bi-arrow-repeat"></i>&ensp;Scraper
-                    <i class="bi bi-stop-circle text-danger ms-2 d-none" id="scrape-cancel" title="Cancel operation" style="cursor: pointer; opacity: 0.8;"></i> </a>
-                    
-                    <a class="nav-link collapse" id="bulk-import-tab" data-bs-target="#bulk-import" type="button"
-                    role="tab" aria-controls="bulk-import" aria-selected="false"><i class="bi bi-text-left"></i>&ensp;Bulk Import
-                    <i class="bi bi-stop-circle text-danger ms-2 d-none" id="bulk-import-cancel" title="Cancel operation" style="cursor: pointer; opacity: 0.8;"></i> </a>
-                    
-                    <a class="nav-link collapse" id="uploader-tab" data-bs-target="#uploader" type="button"
-                    role="tab" aria-controls="uploader" aria-selected="true"><i class="bi bi-cloud-arrow-up"></i>&ensp;Uploader
-                    <i class="bi bi-stop-circle text-danger ms-2 d-none" id="upload-cancel" title="Cancel operation" style="cursor: pointer; opacity: 0.8;"></i> </a>
-                    
-                    <a class="nav-link collapse" id="scraping-log-tab" data-bs-toggle="tab" data-bs-target="#scraping-log" type="button"
-                    role="tab" aria-controls="scraping-log" aria-selected="false"><span class="d-none d-sm-inline-block"></span><i class="bi bi-activity"></i>&ensp;Log</a>
-                    
-                    <a class="nav-link collapse" id="run-history-tab" data-bs-toggle="tab" data-bs-target="#run-history" type="button"
-                    role="tab" aria-controls="run-history" aria-selected="false"><i class="bi bi-clock-history"></i>&ensp;History</a>
-                    
-                    <a class="nav-link active" id="settings-tab" data-bs-toggle="tab" data-bs-target="#settings" type="button" role="tab"
-                    aria-controls="config" aria-selected="false"><i class="bi bi-sliders"></i>&ensp;Settings</a>
-
-                    <a class="nav-link collapse" id="about-tab" data-bs-toggle="tab" data-bs-target="#about" type="button"
-                    role="tab" aria-controls="about" aria-selected="false"><i class="bi bi-code-slash"></i>&ensp;About</a>
-                    
-                    <a class="nav-link ms-auto" id="logout-link" href="/logout" style="display: none;">
-                        <i class="bi bi-box-arrow-right"></i>&ensp;Logout
-                    </a>
-                </nav>
+            </div>
+            <!-- Hostname warning alert -->
+            <div class="alert alert-warning rounded-4 d-flex align-items-center d-none mt-0" id="hostname_warning">
+                <div class="flex-grow-1 flex-shrink-1 pe-3">
+                    <i class="bi bi-exclamation-triangle"></i>
+                    <span id="hostname_warning_message"></span>
+                </div>
             </div>
         </div>
+
+        <!-- Sticky Main Bootstrap Tabs -->
+        <div class="nav-tabs-wrapper sticky-main-tabs bg-body" id="sticky_main_tabs">
+            <nav class="nav nav-tabs nav-tabs-scrollable" id="myTab">
+                <a class="nav-link collapse" id="scraper-tab" data-bs-target="#scraper" type="button"
+                role="tab" aria-controls="scraper" aria-selected="true"><i class="bi bi-arrow-repeat"></i>&ensp;Scraper
+                <i class="bi bi-stop-circle text-danger ms-2 d-none" id="scrape-cancel" title="Cancel operation" style="cursor: pointer; opacity: 0.8;"></i> </a>
+                
+                <a class="nav-link collapse" id="bulk-import-tab" data-bs-target="#bulk-import" type="button"
+                role="tab" aria-controls="bulk-import" aria-selected="false"><i class="bi bi-text-left"></i>&ensp;Bulk Import
+                <i class="bi bi-stop-circle text-danger ms-2 d-none" id="bulk-import-cancel" title="Cancel operation" style="cursor: pointer; opacity: 0.8;"></i> </a>
+                
+                <a class="nav-link collapse" id="uploader-tab" data-bs-target="#uploader" type="button"
+                role="tab" aria-controls="uploader" aria-selected="true"><i class="bi bi-cloud-arrow-up"></i>&ensp;Uploader
+                <i class="bi bi-stop-circle text-danger ms-2 d-none" id="upload-cancel" title="Cancel operation" style="cursor: pointer; opacity: 0.8;"></i> </a>
+                
+                <a class="nav-link collapse" id="scraping-log-tab" data-bs-toggle="tab" data-bs-target="#scraping-log" type="button"
+                role="tab" aria-controls="scraping-log" aria-selected="false"><span class="d-none d-sm-inline-block"></span><i class="bi bi-activity"></i>&ensp;Log</a>
+                
+                <a class="nav-link collapse" id="run-history-tab" data-bs-toggle="tab" data-bs-target="#run-history" type="button"
+                role="tab" aria-controls="run-history" aria-selected="false"><i class="bi bi-clock-history"></i>&ensp;History</a>
+                
+                <a class="nav-link active" id="settings-tab" data-bs-toggle="tab" data-bs-target="#settings" type="button" role="tab"
+                aria-controls="config" aria-selected="false"><i class="bi bi-sliders"></i>&ensp;Settings</a>
+
+                <a class="nav-link collapse" id="about-tab" data-bs-toggle="tab" data-bs-target="#about" type="button"
+                role="tab" aria-controls="about" aria-selected="false"><i class="bi bi-code-slash"></i>&ensp;About</a>
+                
+                <a class="nav-link ms-auto" id="logout-link" href="/logout" style="display: none;">
+                    <i class="bi bi-box-arrow-right"></i>&ensp;Logout
+                </a>
+            </nav>
+        </div>
+
         <!-- Container for Status message banners -->
         <div class="fixed-top w-100 mx-auto mt-3" id="status_container">
             <div class="container">
@@ -133,7 +146,6 @@
                 </div>
             </div>
         </div>
-
 
         <div id="progress_bar_container_bulk" class="progress-wrapper">
             <div class="d-flex justify-content-between small text-muted">

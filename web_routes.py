@@ -51,6 +51,7 @@ from core.constants import (
     DEFAULT_MEDIUX_FILTERS,
     SEASON_LABEL_MAP,
     EPISODE_LABEL_MAP,
+    UNKNOWN_HOST_MESSAGE,
 )
 
 def authentication_required():
@@ -135,12 +136,6 @@ def origin_of_external_url(external_url):
         host = host[:-len(default_port)]
     return f"{scheme}://{host}"
 
-UNKNOWN_HOST_MESSAGE = (
-    "Authentication is off, and Artwork Curator does not know this address. "
-    "Open the app by its IP address, or add this hostname to ALLOWED_HOSTS (--allowed-hosts outside Docker) "
-    "and restart the app, or turn on authentication.\n"
-)
-
 warned_hosts = set()  # Hostnames already warned about
 
 def parse_allowed_hosts(setting):
@@ -193,10 +188,11 @@ def warn_about_host(hostname):
         return
     warned_hosts.add(hostname)
     instance = Instance(mode="cli")
-    update_log(instance, f"Warning: authentication is off and the app was opened as {hostname!r}. A future version will refuse hostnames "
-               "it does not know. If this one is yours, add it to ALLOWED_HOSTS (--allowed-hosts outside Docker), or turn on authentication.")
+    update_log(instance, f"🚨 Authentication is off and the app was opened as {hostname!r}. A future version will refuse hostnames "
+               "it does not know. If this one is yours, add it to the list of allowed hosts via the ALLOWED_HOSTS "
+               "environment variable in your docker-compose.yml file or through the --allowed-hosts CLI flag if outside Docker, or turn on authentication.")
     if len(warned_hosts) == MAX_WARNED_HOSTS:
-        update_log(instance, "Warning: no more hostnames will be logged until the app restarts. Add every hostname you use to the list, logged here or not.")
+        update_log(instance, "🚨 No more hostnames will be logged until the app restarts. Add every hostname you use to the list, logged here or not.")
 
 def check_host(wsgi_app):
     """Answer 403 to a request for a hostname the app does not know, while authentication is off.
@@ -1059,13 +1055,20 @@ def setup_socket_handlers(
         auth_type = session.get("auth_type", None)
         debug_me(f"Reporting login status: username '{username}', login type '{auth_type}'")
 
+        host_warning = None
+        if not auth_enabled and globals.allowed_hosts is None:
+            hostname = hostname_of(request.environ.get("HTTP_HOST", ""))
+            if hostname and not always_allowed(hostname):
+                host_warning = hostname.removesuffix(".")
+
         notify_web(
             instance=instance,
             event="get_auth_status",
             data_to_include={
                 "auth_enabled": auth_enabled,
                 "auth_type": auth_type,
-                "username": username
+                "username": username,
+                "host_warning": host_warning
             }
         )
 

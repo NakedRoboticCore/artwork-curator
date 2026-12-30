@@ -23,6 +23,13 @@ ANY_HOST_PATHS = {"/api/health", "/webhook/radarr", "/webhook/sonarr"}
 MAX_WARNED_HOSTS = 20
 MAX_HOSTNAME_LENGTH = 253  # The longest name DNS allows
 DEFAULT_WEB_HOST = "0.0.0.0"
+UNKNOWN_HOST_MESSAGE = (
+    "⛔ Authentication is off, and Artwork Curator does not know this address. "
+    "Open the app by its IP address, or add this hostname to the list of allowed "
+    "hostnames via the ALLOWED_HOSTS environment variable in your docker-compose.yml file or "
+    "through the --allowed-hosts CLI flag if outside Docker "
+    "and restart the app, or turn on authentication.\n"
+)
 
 # File paths
 DEFAULT_CONFIG_PATH = "config/config.json"
